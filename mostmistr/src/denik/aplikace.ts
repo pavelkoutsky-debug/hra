@@ -19,6 +19,10 @@ const ZNACKY_APLIKACI: readonly RegExp[] = [
   /; wv\)/,
 ];
 
+/**
+ * Pozná okno cizí aplikace z řetězce prohlížeče. Hru přidanou na plochu iOS (stejný řetězec bez
+ * značky Safari) odliší volající podle toho, že běží ve vlastním okně (`prohlizec.ts`).
+ */
 export function jeVestavenyProhlizec(prohlizec: string): boolean {
   if (ZNACKY_APLIKACI.some((vzor) => vzor.test(prohlizec))) return true;
   // WebView na iOS: zařízení Apple s jádrem WebKit, ale bez značky Safari (tu má jen Safari

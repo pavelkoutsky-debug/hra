@@ -353,9 +353,9 @@ const ZNAME_VEDLEJSI: ReadonlySet<string> = new Set<string>(VEDLEJSI_NASTROJE);
 const ZNAME_DUVODY_ODMITNUTI: ReadonlySet<string> = new Set<string>([...DRUHY_PROBLEMU, "moc-zmen", "zlom-bez-mostovky"]);
 /**
  * Proč tah nic nenakreslil (`stavba.pokus` s `jak: "tah"`): pravidlo úrovně, nebo „vyber“ (tah
- * z prázdného místa je výběr rámečkem), „kratky“ (tah skončil tam, kde začal) a „jiny“.
+ * z prázdného místa je výběr rámečkem) a „jiny“.
  */
-const ZNAME_DUVODY_TAHU: ReadonlySet<string> = new Set<string>([...DRUHY_PROBLEMU, "vyber", "kratky", "jiny"]);
+const ZNAME_DUVODY_TAHU: ReadonlySet<string> = new Set<string>([...DRUHY_PROBLEMU, "vyber", "jiny"]);
 const ZNAME_POKUSY: ReadonlySet<string> = new Set(["tuknuti", "tah", "gesto"]);
 /** Kliknutí na přehledu, která si výtah pamatuje (`prehled.klik`, pole `co`). */
 const ZNAME_KLIKY: ReadonlySet<string> = new Set(["zamcena", "jinde"]);

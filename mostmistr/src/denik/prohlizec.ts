@@ -95,6 +95,12 @@ export function stopkyViditelnosti(): () => number {
   return () => nasbirano + (od === null ? 0 : Date.now() - od);
 }
 
+/** Běží hra jako aplikace přidaná na plochu (vlastní okno bez lišty prohlížeče)? */
+function spustenoZPlochy(): boolean {
+  const naPlose = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return naPlose || (window.matchMedia?.("(display-mode: standalone)").matches ?? false);
+}
+
 /** Přihlásí obsluhu, která se zavolá při opouštění stránky těsně před odesláním deníku. */
 export function predOdchodem(obsluha: () => void): void {
   predOdeslanim.push(obsluha);
@@ -147,7 +153,9 @@ export function denikHry(): Denik {
     jazyk: `${aktualniJazyk()}/${navigator.language || ""}`.slice(0, 20),
     okno: [window.innerWidth, window.innerHeight],
     dotyk: window.matchMedia?.("(pointer: coarse)").matches ?? false,
-    aplikace: jeVestavenyProhlizec(navigator.userAgent || ""),
+    // Hra přidaná na plochu telefonu běží ve vlastním okně a na iOS se hlásí řetězcem bez značky
+    // Safari, stejně jako okno cizí aplikace: to vestavěný prohlížeč není.
+    aplikace: !spustenoZPlochy() && jeVestavenyProhlizec(navigator.userAgent || ""),
   });
   denik = novy;
 
