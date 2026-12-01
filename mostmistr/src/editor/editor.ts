@@ -27,12 +27,13 @@ import {
   nastavZamek,
   nastavZavazi,
   nastavZdvih,
-  posunStycnik,
-  posunStycniky,
+  posunNapojeneStycniky,
+  posunNapojenyStycnik,
   pilirV,
   pridejNapojenyPrut,
   spojNaOse,
   prutMezi,
+  prutyPresBod,
   slucPrimeDily,
   smaz,
   stycnikV,
@@ -45,6 +46,12 @@ const DOSAH_STYCNIKU = 0.38;
 const DOSAH_PRUTU = 0.28;
 /** Nejvíc kroků, o které se lze vrátit. */
 const DELKA_HISTORIE = 200;
+/**
+ * Z jaké největší vzdálenosti kurzoru (metry) styčník, kotva nebo dřík pilíře přetáhne konec
+ * tahu z bodu rastru, kde by skončit mohl (`#konecTahu`). Míň než metr: každý bod rastru musí
+ * zůstat dosažitelný, i ten hned vedle styčníku a i tam, kde je metr na obrazovce jen pár pixelů.
+ */
+const PRITAH_KONCE = 0.75;
 
 /** Rozdělaný tah myší. */
 export type Tah =
@@ -52,16 +59,16 @@ export type Tah =
    * Kreslení prutu z bodu `od`; `duvod` říká, proč by nešel položit. `dilu` je počet dílů,
    * na které se tah rozdělí, když je delší, než prvek dovoluje, a `deleni` místa nových
    * styčníků jako podíl délky tahu (u dvou stejných dílů [0,5]). `zkraceno`: tah mostovky vyjel
-   * za konec trasy a končí na něm (`konecTahuMostovky`). `napojeni`: body tahu, které leží uvnitř
-   * dílu pilíře; pilíř se v nich rozdělí a tah se na něj napojí (výkres je při tažení označí).
+   * za konec trasy a končí na něm (`konecTahuMostovky`). `napojeni`: body tahu, ve kterých se
+   * napojí na pilíř (leží uvnitř jeho dílu a ten se tam rozdělí); výkres je při tažení označí.
    */
   | { druh: "prut"; od: Bod; k: Bod; duvod: DruhProblemu | null; dilu?: number; deleni?: number[]; zkraceno?: boolean; napojeni?: Bod[] }
   /**
    * Posun styčníku tažením (`od` a `k` jsou body rastru). Se `skupinou` se posouvá celý výběr:
    * všechny styčníky ve `skupina` o stejný kus jako tažený styčník (ten v ní být nemusí, když
-   * stojí v podpoře).
+   * stojí v podpoře). `napojeni`: kde posunutý styčník skončí uvnitř dílu pilíře a napojí se na něj.
    */
-  | { druh: "posun"; stycnik: number; od: Bod; k: Bod; duvod: DruhProblemu | null; skupina?: readonly number[] }
+  | { druh: "posun"; stycnik: number; od: Bod; k: Bod; duvod: DruhProblemu | null; skupina?: readonly number[]; napojeni?: Bod[] }
   /** Výběr obdélníkem; `od` a `k` jsou nezaokrouhlené body světa. */
   | { druh: "obdelnik"; od: Bod; k: Bod };
 
@@ -116,9 +123,10 @@ export class Editor {
   posledniAkce = "";
   posledniPrut: { prvek: IdPrvku; od: Bod; k: Bod; dilu?: number; zkraceno?: boolean; napojeno?: number } | null = null;
   /**
-   * Proč poslední tah při kreslení nezačal prut, ale výběr rámečkem: začal na prutu mimo styčník
+   * Proč poslední tah při kreslení nezačal prut a nic se nestalo: začal na prutu mimo styčník
    * (`na-prutu`: uprostřed prutu styčník není; jen pilíř jde napojit kdekoli), nebo v prázdnu.
-   * Null, když tah prut začal, nebo se nekreslilo. Hra podle toho hráči řekne, odkud táhnout.
+   * Null, když tah prut začal, když se nekreslilo a když rámeček něco vybral (hráč vybíral).
+   * Hra podle toho hráči řekne, odkud táhnout.
    */
   posledniMimo: "na-prutu" | "v-prazdnu" | null = null;
   /** U posunu: kolik styčníků se pohnulo, o kolik metrů a jak (tažením, klávesou). Pro deník. */
@@ -129,7 +137,7 @@ export class Editor {
   readonly #znovu: NavrhMostu[] = [];
   readonly #poZmene: () => void;
   /** Bod stisku a to, na co se kliklo; rozhodne se až podle toho, jestli se myš pohne. */
-  #stisk: { bod: Bod; stycnik: number | null; prut: number | null; pridat: boolean; kreslil: boolean } | null = null;
+  #stisk: { bod: Bod; stycnik: number | null; prut: number | null; znacka: number | null; pridat: boolean; kreslil: boolean } | null = null;
 
   constructor(uroven: Uroven, navrh: NavrhMostu, poZmene: () => void = () => {}) {
     this.uroven = uroven;
@@ -178,7 +186,7 @@ export class Editor {
     k: Bod,
     doNavrhu: NavrhMostu = this.#navrh,
     prvek: IdPrvku = this.prvek,
-  ): { navrh: NavrhMostu; dilu: number; deleni: number[] } | { duvod: DruhProblemu } | null {
+  ): { navrh: NavrhMostu; dilu: number; deleni: number[]; styky: Bod[] } | { duvod: DruhProblemu } | null {
     const polozka = KATALOG[prvek];
     if (polozka.druh !== "mostovka" && polozka.druh !== "pilir") return null;
     const dx = k.x - od.x;
@@ -207,6 +215,8 @@ export class Editor {
     if (dilu < 2 || dilu > 40) return null;
     let navrh = doNavrhu;
     const deleni: number[] = [];
+    // Místa dělení v celých krocích rastru (podíl délky krát délka nevyjde vždy na celé číslo).
+    const styky: Bod[] = [];
     let hotovo = 0;
     for (let i = 0; i < dilu; i++) {
       const a = { x: od.x + (dx / kroku) * hotovo, y: od.y + (dy / kroku) * hotovo };
@@ -215,9 +225,12 @@ export class Editor {
       const duvod = duvodProtiTahu(navrh, this.uroven, a, b, prvek);
       if (duvod) return { duvod };
       navrh = pridejNapojenyPrut(navrh, a, b, prvek);
-      if (i < dilu - 1) deleni.push(hotovo / kroku);
+      if (i < dilu - 1) {
+        deleni.push(hotovo / kroku);
+        styky.push(b);
+      }
     }
-    return { navrh, dilu, deleni };
+    return { navrh, dilu, deleni, styky };
   }
 
   /** Vede tah mostovky nebo pilíře přes místo, kde musí mít styčník (`#povinneStycniky`)? */
@@ -269,10 +282,13 @@ export class Editor {
     return [...kroky].sort((p, q) => p - q);
   }
 
-  /** Body, ve kterých se tah napojí na pilíř (leží uvnitř jeho dílu); pro značky při tažení. */
-  #mistaNapojeni(body: readonly Bod[]): Bod[] {
-    if (!this.#navrh.pruty.some((p) => KATALOG[p.prvek].druh === "pilir")) return [];
-    return body.filter((b) => pilirV(this.#navrh, b) !== undefined);
+  /**
+   * Body, ve kterých se úprava napojí na pilíř: dnes leží uvnitř jeho dílu a v návrhu `po` úpravě
+   * je v nich pilíř rozdělený. Pro značky při tažení a pro deník.
+   */
+  #mistaNapojeni(body: readonly Bod[], po: NavrhMostu): Bod[] {
+    if (po === this.#navrh || !this.#navrh.pruty.some((p) => KATALOG[p.prvek].druh === "pilir")) return [];
+    return body.filter((b) => pilirV(this.#navrh, b) !== undefined && pilirV(po, b) === undefined);
   }
 
   /** Z výběru vyřadí to, co v návrhu už není. */
@@ -394,14 +410,16 @@ export class Editor {
    * `bezKresleni` (nástroj výběru) nezačne kreslit ani z kotvy, `dosah` (metry) zvětší
    * vzdálenost, ze které se ještě chytí styčník výběru (prst je širší než kurzor); ostatní
    * styčníky se chytají z běžné vzdálenosti, aby šel rámeček začít i kousek vedle mostu.
+   * `znacka` je styčník, na jehož značku závaží nebo tlumiče se kliklo (hra to pozná z obrazu):
+   * kliknutí bez tažení ho vybere, když pod kurzorem není styčník ani prut. Táhnout za ni nejde.
    */
-  stiskni(bod: Bod, volby: { pridat?: boolean; posouvat?: boolean; bezKresleni?: boolean; dosah?: number } = {}): void {
+  stiskni(bod: Bod, volby: { pridat?: boolean; posouvat?: boolean; bezKresleni?: boolean; dosah?: number; znacka?: number | null } = {}): void {
     this.posledniDuvod = null;
     const mriz = naRastr(bod);
     const stycnik = this.stycnikU(bod) ?? (volby.dosah ? this.stycnikU(bod, volby.dosah, this.#stycnikyVyberu()) : null);
     this.posledniMimo = null;
     const kreslil = !volby.bezKresleni && !(volby.posouvat && stycnik !== null);
-    this.#stisk = { bod, stycnik, prut: stycnik === null ? this.prutU(bod) : null, pridat: volby.pridat === true, kreslil };
+    this.#stisk = { bod, stycnik, prut: stycnik === null ? this.prutU(bod) : null, znacka: volby.znacka ?? null, pridat: volby.pridat === true, kreslil };
     if (volby.posouvat && stycnik !== null) {
       const s = this.#navrh.stycniky.find((x) => x.id === stycnik)!;
       this.tah = { druh: "posun", stycnik, od: { x: s.x, y: s.y }, k: { x: s.x, y: s.y }, duvod: null };
@@ -415,22 +433,34 @@ export class Editor {
     }
   }
 
-  /** Pohyb myši se stisknutým tlačítkem. */
-  tahni(bod: Bod): void {
+  /**
+   * Pohyb myši se stisknutým tlačítkem. `dosah` (metry; hra ho počítá z pixelů) je vzdálenost
+   * kurzoru, ze které konec kresleného prutu chytí styčník, kotvu nebo dřík pilíře (`#konecTahu`).
+   */
+  tahni(bod: Bod, dosah = 0): void {
     const tah = this.tah;
     if (!tah) return;
     if (tah.druh === "prut") {
       tah.k = naRastr(bod);
       // Mostovka tažená z trasy za její konec končí na kraji břehu: dál by ji nic neneslo.
       delete tah.zkraceno;
-      const konec = konecTahuMostovky(this.prvek, tah.od, tah.k, this.uroven);
-      if (konec) {
-        tah.k = konec;
+      const zkraceny = konecTahuMostovky(this.prvek, tah.od, tah.k, this.uroven);
+      let naTele = false;
+      if (zkraceny) {
+        tah.k = zkraceny;
         tah.zkraceno = true;
+      } else {
+        const konec = this.#konecTahu(tah.od, tah.k, bod, dosah);
+        tah.k = konec.k;
+        naTele = konec.naTele;
       }
-      tah.duvod = duvodProtiTahu(this.#navrh, this.uroven, tah.od, tah.k, this.prvek);
+      // Konec na těle prutu, kde styčník není, by se s prutem nespojil: tah neplatí a hráč se dozví proč.
+      tah.duvod = naTele ? "konec-na-prutu" : duvodProtiTahu(this.#navrh, this.uroven, tah.od, tah.k, this.prvek);
       delete tah.dilu;
       delete tah.deleni;
+      // Návrh, jaký z tahu vznikne, a místa, kde se rozdělí na díly.
+      let po: NavrhMostu | null = null;
+      let styky: Bod[] = [];
       // Dlouhý tah mostovky nebo pilíře se rozdělí na díly; odmítne se, jen když to nejde.
       // Tah přes styčník návrhu, kotvu nebo konec trasy se tam rozdělí, i když je krátký.
       if (tah.duvod === "prut-dlouhy" || (tah.duvod === null && this.#vedePresStycnik(tah.od, tah.k))) {
@@ -439,14 +469,23 @@ export class Editor {
           tah.duvod = null;
           tah.dilu = dily.dilu;
           tah.deleni = dily.deleni;
+          po = dily.navrh;
+          styky = dily.styky;
         } else if (dily) {
           // Rozdělit jde, ale některý díl porušuje pravidlo: platí jeho důvod, ne „moc dlouhý“.
           tah.duvod = dily.duvod;
         }
       }
+      if (tah.duvod === null && po === null) po = pridejNapojenyPrut(this.#navrh, tah.od, tah.k, this.prvek);
+      // Tah z dříku nebo do dříku pilíře, ze kterého nic nevznikne (pilířem po pilíři, který tam
+      // už stojí): pilíř se kvůli němu nedělí a hráč se dozví, že tam prut už vede.
+      if (tah.duvod === null && po === this.#navrh && (pilirV(this.#navrh, tah.od) !== undefined || pilirV(this.#navrh, tah.k) !== undefined)) {
+        tah.duvod = "prut-dvakrat";
+        delete tah.dilu;
+        delete tah.deleni;
+      }
       // Kde se tah napojí na pilíř (konce a místa dělení): výkres je označí.
-      const body = [tah.od, tah.k, ...(tah.deleni ?? []).map((podil) => ({ x: tah.od.x + (tah.k.x - tah.od.x) * podil, y: tah.od.y + (tah.k.y - tah.od.y) * podil }))];
-      const napojeni = tah.duvod === null ? this.#mistaNapojeni(body) : [];
+      const napojeni = tah.duvod === null && po !== null ? this.#mistaNapojeni([tah.od, tah.k, ...styky], po) : [];
       if (napojeni.length > 0) tah.napojeni = napojeni;
       else delete tah.napojeni;
     } else if (tah.druh === "posun") {
@@ -455,13 +494,79 @@ export class Editor {
       const chyceno = this.#stisk?.bod ?? tah.od;
       tah.k = { x: tah.od.x + Math.round(bod.x - chyceno.x), y: tah.od.y + Math.round(bod.y - chyceno.y) };
       const beze = tah.k.x === tah.od.x && tah.k.y === tah.od.y;
+      delete tah.napojeni;
       if (beze) tah.duvod = null;
       else if (tah.skupina) {
         tah.duvod = duvodProtiPosunuSkupiny(this.#navrh, this.uroven, new Set(tah.skupina), tah.k.x - tah.od.x, tah.k.y - tah.od.y);
-      } else tah.duvod = duvodProtiPosunu(this.#navrh, this.uroven, tah.stycnik, tah.k);
+      } else {
+        tah.duvod = duvodProtiPosunu(this.#navrh, this.uroven, tah.stycnik, tah.k);
+        // Styčník přetažený na dřík pilíře se na něj napojí: výkres místo označí.
+        const po = tah.duvod === null ? posunNapojenyStycnik(this.#navrh, tah.stycnik, tah.k) : null;
+        if (po && this.#mistaNapojeni([tah.k], po).length > 0) tah.napojeni = [tah.k];
+      }
     } else {
       tah.k = bod;
     }
+  }
+
+  /**
+   * Kde skončí kreslený prut, když kurzor stojí v `kurzor` a rastr dal bod `k`. Při malém
+   * přiblížení je metr rastru jen pár pixelů a minout styčník o pár z nich znamenalo skončit
+   * uprostřed dílu mostovky nebo ve vzduchu vedle pylonu, aniž hra co řekla. Pořadí:
+   * 1. styčník přímo v bodě rastru,
+   * 2. nejbližší styčník, kotva nebo základ blízko kurzoru (ne začátek tahu),
+   * 3. bod na dříku pilíře: přímo v bodě rastru, jinak nejbližší blízko kurzoru
+   *    (pilíř jde napojit kdekoli, `napojNaPilir`),
+   * 4. volný bod rastru. Leží-li na těle prutu, který není pilíř, tah tam skončit nesmí
+   *    (`naTele`): uprostřed prutu styčník není a nic by se nespojilo.
+   *
+   * „Blízko“ je `dosah` (metry; hra ho počítá z pixelů), ale kde bod rastru sám je platný konec
+   * (volné místo, dřík pilíře), nejvýš `PRITAH_KONCE`: jinak by při malém přiblížení a pod prstem
+   * (dosah 22 px bývá přes dva metry) nešlo skončit ve volném bodě vedle styčníku, třeba ve
+   * vrcholu příhrady dva metry nad mostovkou. Bod na těle prutu platný konec není a o nic se
+   * tam nepřijde: tam se hledá v celém dosahu. Bez dosahu (0) platí jen bod rastru.
+   */
+  #konecTahu(od: Bod, k: Bod, kurzor: Bod, dosah: number): { k: Bod; naTele: boolean } {
+    if (k.x === od.x && k.y === od.y) return { k, naTele: false };
+    if (stycnikV(this.#navrh, k)) return { k, naTele: false };
+    const naPiliri = pilirV(this.#navrh, k) !== undefined;
+    const naTele = !naPiliri && prutyPresBod(this.#navrh, k).length > 0;
+    const blizko = naTele ? dosah : Math.min(dosah, PRITAH_KONCE);
+    const jeOd = (b: Bod): boolean => b.x === od.x && b.y === od.y;
+    let nejblizsi: Bod | null = null;
+    let nejmensi = blizko;
+    const zkus = (b: Bod): void => {
+      const vzdalenost = Math.hypot(b.x - kurzor.x, b.y - kurzor.y);
+      if (jeOd(b) || !(vzdalenost <= nejmensi) || (nejblizsi !== null && vzdalenost === nejmensi)) return;
+      nejmensi = vzdalenost;
+      nejblizsi = { x: b.x, y: b.y };
+    };
+    if (blizko > 0) {
+      for (const s of this.#navrh.stycniky) zkus(s);
+      for (const kotva of this.uroven.kotvy) zkus(kotva);
+      for (const zaklad of this.uroven.zaklady) zkus(zaklad);
+      if (nejblizsi) return { k: nejblizsi, naTele: false };
+    }
+    if (naPiliri) return { k, naTele: false };
+    if (blizko > 0) {
+      // Body rastru uvnitř dílů pilířů: na každém dílu ten, který je kurzoru nejblíž.
+      const podleId = new Map(this.#navrh.stycniky.map((s) => [s.id, s]));
+      for (const p of this.#navrh.pruty) {
+        if (KATALOG[p.prvek].druh !== "pilir") continue;
+        const a = podleId.get(p.a);
+        const b = podleId.get(p.b);
+        if (!a || !b) continue;
+        let kroku = Math.abs(b.x - a.x);
+        for (let zbytek = Math.abs(b.y - a.y); zbytek !== 0; ) [kroku, zbytek] = [zbytek, kroku % zbytek];
+        if (kroku < 2) continue;
+        const dx = (b.x - a.x) / kroku;
+        const dy = (b.y - a.y) / kroku;
+        const i = Math.min(kroku - 1, Math.max(1, Math.round(((kurzor.x - a.x) * dx + (kurzor.y - a.y) * dy) / (dx * dx + dy * dy))));
+        zkus({ x: a.x + dx * i, y: a.y + dy * i });
+      }
+      if (nejblizsi) return { k: nejblizsi, naTele: false };
+    }
+    return { k, naTele };
   }
 
   /** Uvolnění tlačítka: dokončí tah. Vrací true, když se návrh změnil. */
@@ -523,12 +628,12 @@ export class Editor {
       const dy = tah.k.y - tah.od.y;
       if (tah.skupina) {
         // Výběr zůstává: další tah nebo šipka posune tytéž styčníky.
-        const posunute = posunStycniky(this.#navrh, new Set(tah.skupina), dx, dy);
+        const posunute = posunNapojeneStycniky(this.#navrh, new Set(tah.skupina), dx, dy);
         if (!posunute || posunute === this.#navrh) return false;
         this.posledniPosun = { stycniku: tah.skupina.length, dx, dy, jak: "tah" };
         return this.#zmen(posunute, "posun");
       }
-      const posunuty = posunStycnik(this.#navrh, tah.stycnik, tah.k);
+      const posunuty = posunNapojenyStycnik(this.#navrh, tah.stycnik, tah.k);
       if (!posunuty) return false;
       // Styčník odtažený z kotvy nebo základu: most se o ni tam přestal opírat (hra to řekne).
       const zPodpory = jeVPodpore(this.uroven, tah.od) && !jeVPodpore(this.uroven, tah.k);
@@ -541,9 +646,12 @@ export class Editor {
       this.#vyberKliknutim(stisk);
       return false;
     }
-    // Kdo táhl s prvkem v ruce aspoň metr, chtěl nejspíš kreslit: proč prut nezačal.
-    if (stisk.kreslil && Math.hypot(tah.k.x - tah.od.x, tah.k.y - tah.od.y) >= 1) this.posledniMimo = stisk.prut !== null ? "na-prutu" : "v-prazdnu";
     this.#vyberObdelnikem(tah.od, tah.k, stisk.pridat);
+    // Kdo táhl s prvkem v ruce aspoň metr a nic nevybral, chtěl nejspíš kreslit: proč prut nezačal.
+    // Rámeček, který něco vybral, je výběr a nic se k němu neříká.
+    if (stisk.kreslil && !this.neconiJeVybrano && Math.hypot(tah.k.x - tah.od.x, tah.k.y - tah.od.y) >= 1) {
+      this.posledniMimo = stisk.prut !== null ? "na-prutu" : "v-prazdnu";
+    }
     return false;
   }
 
@@ -554,7 +662,7 @@ export class Editor {
     this.#poZmene();
   }
 
-  #vyberKliknutim(stisk: { stycnik: number | null; prut: number | null; pridat: boolean }): void {
+  #vyberKliknutim(stisk: { stycnik: number | null; prut: number | null; znacka: number | null; pridat: boolean }): void {
     this.#vyberKNastaveni = false;
     if (!stisk.pridat) {
       this.vybranePruty.clear();
@@ -566,6 +674,7 @@ export class Editor {
     };
     if (stisk.stycnik !== null) prepni(this.vybraneStycniky, stisk.stycnik);
     else if (stisk.prut !== null) prepni(this.vybranePruty, stisk.prut);
+    else if (stisk.znacka !== null && this.#navrh.stycniky.some((s) => s.id === stisk.znacka)) prepni(this.vybraneStycniky, stisk.znacka);
     this.#poZmene();
   }
 
@@ -668,7 +777,7 @@ export class Editor {
       this.#poZmene();
       return false;
     }
-    const posunute = posunStycniky(this.#navrh, ids, dx, dy);
+    const posunute = posunNapojeneStycniky(this.#navrh, ids, dx, dy);
     if (!posunute) return false;
     this.posledniPosun = { stycniku: ids.size, dx, dy, jak: "klavesa" };
     return this.#zmen(posunute, "posun");
@@ -707,6 +816,30 @@ export class Editor {
     if (ktery === "zamek") return this.#zmen(nastavZamek(navrh, stycniky, false), "zamek");
     if (ktery === "zavazi") return this.#zmen(nastavZavazi(navrh, stycniky, () => 0), "zavazi");
     return this.#zmen(nastavLadenyTlumic(navrh, stycniky, () => undefined), "ladeny");
+  }
+
+  /**
+   * Co nese jediný vybraný styčník (žádný prut ani další styčník vybraný není): závaží, laděný
+   * tlumič, obojí, nebo nic. Tohle Delete odebere dřív než styčník sám (`odeberZatez`).
+   */
+  get zatezVyberu(): ("zavazi" | "ladeny")[] {
+    if (this.vybraneStycniky.size !== 1 || this.vybranePruty.size > 0) return [];
+    const s = this.#navrh.stycniky.find((x) => this.vybraneStycniky.has(x.id));
+    if (!s) return [];
+    return [...((s.zavazi ?? 0) > 0 ? (["zavazi"] as const) : []), ...(s.tlumic ? (["ladeny"] as const) : [])];
+  }
+
+  /**
+   * Odebere jedinému vybranému styčníku závaží i laděný tlumič (jeden krok historie); styčník,
+   * jeho pruty, svar, zámek i výběr zůstanou. Kdo vybral styčník kvůli závaží a stiskl Delete,
+   * nechtěl přijít o kus mostovky (hraní 2-03 a 5-02). Vrací, co odebral.
+   */
+  odeberZatez(): ("zavazi" | "ladeny")[] {
+    const co = this.zatezVyberu;
+    let navrh = this.#navrh;
+    if (co.includes("zavazi")) navrh = nastavZavazi(navrh, this.vybraneStycniky, () => 0);
+    if (co.includes("ladeny")) navrh = nastavLadenyTlumic(navrh, this.vybraneStycniky, () => undefined);
+    return co.length > 0 && this.#zmen(navrh, co[0]!) ? co : [];
   }
 
   /** Smaže celý most. */
@@ -1155,9 +1288,14 @@ export class Editor {
         continue;
       }
       postupny = pridejNapojenyPrut(postupny, a, b, p.prvek);
+      // Obraz dílu pilíře, který by pilíř na druhé straně jen rozdělil, nic nepřidal: styčník
+      // tam nevznikl (vznikne, až se na něj napojí obraz prutu, který z něj vede).
+      const obrazA = stycnikV(postupny, a);
+      const obrazB = stycnikV(postupny, b);
+      if (!obrazA || !obrazB) continue;
       // Obraz přebírá nastavení předlohy: tlumení prutu a závaží v jeho koncích.
-      const idA = stycnikV(postupny, a)!.id;
-      const idB = stycnikV(postupny, b)!.id;
+      const idA = obrazA.id;
+      const idB = obrazB.id;
       const obrazPrutu = prutMezi(postupny, idA, idB);
       if (p.tlumeni !== undefined && obrazPrutu) {
         const tlumeni = p.tlumeni;

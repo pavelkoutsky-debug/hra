@@ -502,17 +502,19 @@ describe("zvýrazněná zkouška v první úrovni", () => {
     await kontext.close();
   }, 180_000);
 
-  it("polovina mostovky se složí: kód „slozeni“ má přednost před mezerou jako v pruhu; jiná úroveň zvýraznění nemá", async () => {
+  it("polovina mostovky se složí: kód je „slozeni“, pruh radí mostovku dotáhnout; jiná úroveň zvýraznění nemá", async () => {
     const { kontext, s } = await novyKontext();
     await otevriUroven(s, "1-01");
     const hrac = await cisloHrace(s);
     await tahni(s, [0, 0], [4, 0]);
     await pustADopocitej(s);
-    // Konzola od břehu se složí vlastní vahou; pruh výsledku mluví o složení, ne o mezeře.
+    // Konzola od břehu se složí vlastní vahou: kód příčiny v deníku je složení. Pruh ale radí
+    // první krok, bez kterého most projít nemůže (mezeru u břehu jde dotáhnout tlačítkem).
     expect(await telo(s, "kod-priciny")).toBe("slozeni");
     await s.locator('[data-akce="na-konec"]').click();
     await s.locator(".vysledek").waitFor({ state: "visible" });
-    expect(await telo(s, "pricina")).toMatch(/slož/i);
+    expect(await telo(s, "pricina")).toBe("Mostovce chybí k břehu 4 m. Nejdřív ji dotáhni.");
+    expect(await s.locator('.vysledek [data-akce="vysledek-dotahnout"]').evaluate((t) => t.classList.contains("tlacitko--hlavni"))).toBe(true);
     expect((await pockejNa(hrac, "zkouska.konec")).data).toMatchObject({ pruchod: false, pricina: "slozeni", mezera: true });
     await otevriUroven(s, "1-02");
     await rozbalPaletu(s);

@@ -48,7 +48,7 @@ import { aktualniJazyk, jeKlicTextu, nazevUrovne, t, type KlicTextu } from "../u
 import { celyVyrez, obrazNaSvet, omezNaVyrez, posunO, svetNaObraz, zoomKolem, type Kamera } from "../vykres/kamera";
 import { nakresliKonstrukci } from "../vykres/konstrukce";
 import { hezkeZvetseni, nejvetsiPohybZavazi, nejvetsiVychylka, stredniPolohy, zvetsiPohyb } from "../vykres/zvetseni";
-import { nakresliNavrh, tloustkaPrutu } from "../vykres/navrh";
+import { nakresliNavrh, tloustkaPrutu, znackaZatezeU } from "../vykres/navrh";
 import { nakresliZamkyZaznamu, stavPohybu, valecPrutu } from "./pohyb";
 import { nakresliObrazekMostu, SIRKA_OBRAZKU, VYSKA_OBRAZKU } from "../vykres/obrazek";
 import { pripojOvladani } from "../vykres/ovladani";
@@ -89,7 +89,7 @@ import { najdiOpreni, type Opreni } from "../zkouska/opreni";
 import { kodPriciny } from "../zkouska/pricinaVysledku";
 import { BEZ_NALEZU, kdeSeHoupe, posudStabilitu, type PosudekStability, type Slozeni } from "../zkouska/slozeni";
 import { dalsiDilMostovky, type KrokVedeni } from "../data/vedeni";
-import { dotazeniKBrehu, levnejsiPrut, mostovkaMimoTrasy, mostovkaVypadaHotove, mostovkaZaBrehem, rozborMezery, vymenaMostovky, type NalezMezery, type UsekDotazeni, type VymenaMostovky } from "../data/mezery";
+import { dotazeniKBrehu, levnejsiPrut, mostovkaMimoTrasy, mezeraUBrehuStojiZaRec, mostovkaVypadaHotove, mostovkaZaBrehem, rozborMezery, vymenaMostovky, type NalezMezery, type UsekDotazeni, type VymenaMostovky } from "../data/mezery";
 import { nakresliVedeni } from "../vykres/vedeni";
 import { POJMY, textSPojmy, UDALOST_SLOVNICKU, ukazBublinu } from "../ui/pojmy";
 import {
@@ -173,6 +173,15 @@ const OKRAJ_VYKRESU = 28;
 const KROK_ZOOMU_TLACITKEM = 1.25;
 /** Poloměr, ze kterého prst nástrojem výběru chytí vybraný styčník: polovina cíle pro prst (44 px). */
 const DOSAH_PRSTU = 22;
+/**
+ * Z jaké vzdálenosti kurzoru (px) konec kresleného prutu chytí styčník, kotvu nebo dřík pilíře
+ * (`Editor.tahni`). V pixelech, ne v metrech: při malém přiblížení je metr rastru jen pár
+ * pixelů a minout styčník o osm z nich znamenalo skončit uprostřed dílu mostovky. Celý dosah
+ * platí jen tam, kde by tah jinak skončil na těle prutu; z volného bodu rastru styčník konec
+ * přetáhne nejvýš z tří čtvrtin metru (`PRITAH_KONCE` v editoru), aby každý bod rastru zůstal
+ * dosažitelný. Kde je metr širší než dvojnásobek dosahu, se nemění nic. Prst má `DOSAH_PRSTU`.
+ */
+const DOSAH_KONCE_TAHU = 10;
 /** Jak daleko od prutu se při zkoušce ještě počítá kliknutí na něj, v pixelech. */
 const DOSAH_KLIKNUTI = 9;
 /** Jak blízko značce na časové ose musí ukazatel být, aby se ukázal její popis (pixely). */
@@ -187,6 +196,11 @@ const NEJVIC_VYPSANYCH_PORUSENI = 5;
 const DOBA_HLASENI = 6000;
 /** Jak dlouho výkres zvýrazňuje pruty, které vyměnilo tlačítko úspory, ms. */
 const DOBA_ZVYRAZNENI_VYMENY = 5000;
+/**
+ * Jak dlouho musí výkres zůstat beze změny, aby hra řekla, že mostovce chybí k břehu poslední
+ * díl (ms). Kdo kreslí mostovku díl po dílu, mezi tahy takhle dlouho nečeká.
+ */
+const KLID_PRED_ZNACKOU = 3500;
 /** Jak dlouho svítí tlačítko prvku, který hra sama vybrala po dokončení mostovky, ms. */
 const DOBA_PREPNUTI = 2400;
 /** O kolik sekund děje posune záznam jeden krok krokování. */
@@ -566,6 +580,11 @@ export function spustUroven(
   let zmereno: { navrh: NavrhMostu; cara: BodKrivky[]; body: BodKrivky[] } | null = null;
   /** Rozdělané brnknutí: styčník (pořadí v návrhu), místo stisku a kurzoru v pixelech plátna. */
   let brnk: { stycnik: number; od: Bod; k: Bod } | null = null;
+  /** Rozdělaný tah na výkresu vede prst, ne myš: konec prutu pak chytá styčník z větší dálky. */
+  let tahPrstem = false;
+  /** Výkres je chvíli beze změny (`hlidejKlid`). */
+  let klidStavby = false;
+  let casovacKlidu: number | undefined;
   /** Poslední rozbor mostu; undefined, dokud se počítá, null, když most rozebrat nejde. */
   let rozbor: RozborMostu | null | undefined;
   /** Poslední rozbor mostu, který měl klidovou polohu; slouží jako odhad, dokud se počítá nový. */
@@ -983,7 +1002,10 @@ export function spustUroven(
       // Most, který si při zkoušce lehl na zem nebo sjel z podpory: kde a co s tím. Pata podpěry
       // na zemi je i volný konec prutu, ale věta o něm by hráči neřekla, proč most neprošel.
       const poruchaMista = posledniPorucha && posledniPorucha.navrh === editor.navrh && posledniPorucha.druh !== "poruseni" ? posledniPorucha : null;
-      if (mezera) nakresliSlozeni(ctx, kamera, rozmer, mezera.misto, ...textyMezery(mezera));
+      // Hlášení s tlačítkem Dotáhnout říká totéž co popisek značky: dokud svítí, značka je jen
+      // kroužek v místě mezery (na telefonu ležely oba texty přes půlku výkresu).
+      if (mezera && poleHlaseni.dataset.mezera === "dotahnout") nakresliOznaceneMisto(ctx, kamera, rozmer, mezera.misto);
+      else if (mezera) nakresliSlozeni(ctx, kamera, rozmer, mezera.misto, ...textyMezery(mezera));
       else if (poruchaMista) nakresliSlozeni(ctx, kamera, rozmer, poruchaMista.misto, poruchaMista.nadpis, poruchaMista.popis);
       else if (nalez.slozeni) {
         // Po radě u výsledku (podruhé stejné složení) ji značka opakuje, dokud se most nezmění.
@@ -1651,7 +1673,10 @@ export function spustUroven(
     poleHlaseni.dataset.druh = druh;
     delete poleHlaseni.dataset.odmitnuti;
     delete poleHlaseni.dataset.rozpocet;
-    delete poleHlaseni.dataset.mezera;
+    if (poleHlaseni.dataset.mezera !== undefined) {
+      delete poleHlaseni.dataset.mezera;
+      platno.prekresli();
+    }
     if (akce) {
       const tlacitko = document.createElement("button");
       tlacitko.type = "button";
@@ -1670,7 +1695,10 @@ export function spustUroven(
     poleHlaseni.textContent = "";
     delete poleHlaseni.dataset.odmitnuti;
     delete poleHlaseni.dataset.rozpocet;
+    // S nabídkou dotažení mizí i důvod, proč značka mezery na výkresu neměla popisek.
+    const mezera = poleHlaseni.dataset.mezera !== undefined;
     delete poleHlaseni.dataset.mezera;
+    if (mezera) platno.prekresli();
   }
 
   // ---- Rozpočet: upozornění při stavbě, výměna mostovky mimo cestu a zlevnění po zkoušce ----
@@ -1947,7 +1975,7 @@ export function spustUroven(
   /** Háček pro testy: kde se rozdělaný tah chytil pilíře (`body[data-napojeni]`: x;y, víc míst odděluje „|“). */
   function oznacNapojeni(): void {
     const tah = editor.tah;
-    const mista = tah?.druh === "prut" ? (tah.napojeni ?? []) : [];
+    const mista = tah?.druh === "prut" || tah?.druh === "posun" ? (tah.napojeni ?? []) : [];
     if (mista.length > 0) document.body.dataset.napojeni = mista.map((b) => `${b.x};${b.y}`).join("|");
     else delete document.body.dataset.napojeni;
   }
@@ -2173,7 +2201,7 @@ export function spustUroven(
   }
 
   /** Kliknutí při přidávání přídavku: vybere styčník nebo lano a přidá mu, co ještě nemá. */
-  function povesPridavek(ktery: Pridavek, bod: Bod): void {
+  function povesPridavek(ktery: Pridavek, bod: Bod, misto: Bod): void {
     editor.posledniDuvod = null;
     if (ktery === "napinak") {
       const prut = editor.prutU(bod);
@@ -2188,7 +2216,9 @@ export function spustUroven(
       obnovStavbu();
       return;
     }
-    const id = editor.stycnikU(bod);
+    // Kliknutí na bednu, pružinu nebo popisek závaží (tlumiče) jeho nástrojem vybere ten styčník.
+    const znacka = ktery === "zavazi" || ktery === "ladeny" ? znackaZatezeU(editor.navrh, kamera, platno.rozmer, misto) : null;
+    const id = editor.stycnikU(bod) ?? (znacka?.co === ktery ? znacka.stycnik : null);
     if (id === null) {
       editor.zrusVyber();
       // Svar a zámek patří do styčníku mostu; na prázdném místě (i na prázdné opěře) není kam.
@@ -2381,6 +2411,7 @@ export function spustUroven(
       // Krok se povedl: důvod, proč editor odmítl ten předchozí, už neplatí.
       if (poleHlaseni.dataset.odmitnuti) skryjHlaseni();
       naposledUlozeny = editor.navrh;
+      hlidejKlid();
       // Most z odkazu se neukládá: hráč je v něm host a jeho vlastní most zůstává, jak byl.
       if (!host && !neukladat) uloziste.ulozNavrh(editor.navrh);
       naplanujRozbor();
@@ -3102,6 +3133,8 @@ export function spustUroven(
     else if (nastroj === "zavazi") klic = "rada.zavazi";
     else if (nastroj === "ladeny") klic = "rada.ladeny";
     else if (jePridavek(nastroj)) klic = "rada.pridavek";
+    // Jediný vybraný styčník se závažím nebo tlumičem: Delete napřed odebere je, pak teprve styčník.
+    else if (editor.zatezVyberu.length > 0) klic = "rada.vybranaZatez";
     // Výběr, který jde posunout (hráč ho udělal sám): řádek říká, že šipky ho posunou.
     else if (editor.posunVyberu !== null && (nastroj === "vyber" || editor.posunVyberu.pohyblivych > 0)) klic = nastroj === "vyber" ? "rada.vyberPosun" : "rada.vybranoPosun";
     else if (editor.vybranePruty.size > 0) klic = "rada.vybranePruty";
@@ -3577,11 +3610,23 @@ export function spustUroven(
     return pridavek ? editor.maPridavek(pridavek) : editor.neconiJeVybrano;
   }
 
-  /** Delete, Backspace a tlačítka Smazat: výběr, nebo jen přídavek styčníku, který vybral jeho nástroj. */
+  /**
+   * Delete, Backspace a tlačítka Smazat. Styčník, který vybral nástroj přídavku, přijde jen
+   * o ten přídavek. Jinak jediný vybraný styčník se závažím nebo laděným tlumičem přijde napřed
+   * o ně (ať je v ruce kreslení, nebo Výběr) a hra řekne, že další smazání vezme i styčník:
+   * svítí u něj panel „Závaží ve styčníku“ a Delete dřív tiše smazal styčník i s díly mostovky.
+   * Svar a zámek jsou vlastnost spoje, ne věc na něm: s nimi se styčník maže rovnou.
+   */
   function smazVybrane(): void {
     if (rezim !== "stavba") return;
     const pridavek = pridavekKeSmazani();
-    if (pridavek ? editor.odeberPridavek(pridavek) : editor.smazVybrane()) skryjHlaseni();
+    if (pridavek) {
+      if (editor.odeberPridavek(pridavek)) skryjHlaseni();
+      return;
+    }
+    const zatez = editor.odeberZatez();
+    if (zatez.length > 0) ukazHlaseni(t(zatez.length > 1 ? "smazani.zatez" : zatez[0] === "zavazi" ? "smazani.zavazi" : "smazani.ladeny"), "info", false);
+    else if (editor.smazVybrane()) skryjHlaseni();
   }
 
   function zrcadli(): void {
@@ -3605,6 +3650,12 @@ export function spustUroven(
 
   function prepniVyber(): void {
     if (rezim !== "stavba") return;
+    // Styčník (nebo lano), který vybral nástroj přídavku, není výběr k úpravám: s nástrojem Výběr
+    // a posun by ho Delete smazal i s pruty. Při odchodu z přídavku se výběr ruší jako jinde.
+    if (jePridavek(nastroj)) {
+      editor.zrusVyber();
+      skryjHlaseni();
+    }
     nastroj = nastroj === "vyber" ? "kresleni" : "vyber";
     // Hráč nástroj našel: zvýraznění z tipu po první prošlé zkoušce už není potřeba.
     delete prvek('[data-akce="vyber"]', HTMLElement).dataset.tip;
@@ -3906,14 +3957,17 @@ export function spustUroven(
     // První úroveň po zkoušce, která neprošla: mostovka chce podepřít a v ruce je levnější prut.
     // Řekne se jednou, dokud hráč žádný prut mimo mostovku nenakreslil.
     const jenMostovka = editor.navrh.pruty.length > 0 && editor.navrh.pruty.every((p) => KATALOG[p.prvek].druh === "mostovka");
-    if (prvekPrepnut !== null && jePrvniUrovenKampane() && !radaOPodepreni && beh?.vysledek?.pruchod === false && !beh.vysledek.nadRozpoctem?.obstal && beh.vysledekUkazan && !beh.pokus && nastroj === "kresleni" && editor.prvek === prvekPrepnut && jenMostovka) {
+    // U značky mezery u břehu bude svítit nabídka dotažení (níž): hlášení, která by hned přepsala,
+    // se neukážou a jejich „už zaznělo“ se nenastaví, aby přišla příště.
+    const dotazeni = nabidneDotazeniUZnacky();
+    if (!dotazeni && prvekPrepnut !== null && jePrvniUrovenKampane() && !radaOPodepreni && beh?.vysledek?.pruchod === false && !beh.vysledek.nadRozpoctem?.obstal && beh.vysledekUkazan && !beh.pokus && nastroj === "kresleni" && editor.prvek === prvekPrepnut && jenMostovka) {
       radaOPodepreni = true;
       ukazHlaseni(t("vedeni.podepri", { prvek: nazevPrvku(prvekPrepnut) }), "info", false);
     }
     // Po třetí zkoušce, která neprošla, hra jednou připomene nápovědu (když ji už nenabídla rada u výsledku).
     // (Náhled nápovědy u výsledku po třetím nezdaru ji nabídl už sám; hlášení přijde jen tomu, kdo
     // výsledek neviděl.)
-    if (napoveda && !napovedaNabidnuta && !napovedaPouzita && nezdaru >= 3 && rekord?.medaile.pruchod !== true) {
+    if (!dotazeni && napoveda && !napovedaNabidnuta && !napovedaPouzita && nezdaru >= 3 && rekord?.medaile.pruchod !== true) {
       napovedaNabidnuta = true;
       ukazHlaseni(t("napoveda.nabidka"), "info", false);
       zapis("napoveda.nabidnuta", { zkousek: zkousekVUrovni, sekund: sekundVUrovni() });
@@ -3926,7 +3980,7 @@ export function spustUroven(
     // Kdo mezitím prošel, nápovědu k průchodu nepotřebuje: obrys zmizí stejně jako náhled u výsledku.
     if (rekord?.medaile.pruchod === true) delete prvek('[data-akce="napoveda"]', HTMLElement).dataset.tip;
     // Značka mezery u břehu po zkoušce, která kvůli ní neprošla: hlášení s tlačítkem Dotáhnout k břehu.
-    nabidniDotazeniUZnacky();
+    if (dotazeni) nabidniDotazeniUZnacky();
     // Po zkoušce nanečisto, jejíž výsledek hráč viděl: o kolik je most nad rozpočtem a tlačítko
     // úspory (když je co nabídnout), pokud zrovna nesvítí jiné hlášení (pruh výsledku už vidět
     // není). I u mostu, který spadl: pruh o rozpočtu mlčel a u poruchy má slovo značka na výkresu.
@@ -4786,7 +4840,29 @@ export function spustUroven(
     const nalez = rozborMezery(editor.navrh, uroven);
     if (!nalez) return null;
     const poZkousce = beh !== null && beh.navrh === editor.navrh && beh.vysledek?.mezera === true;
-    return nalez.druh === "presah" || poZkousce || mostovkaVypadaHotove(editor.navrh, uroven) ? nalez : null;
+    if (nalez.druh === "presah" || poZkousce || mostovkaVypadaHotove(editor.navrh, uroven)) return nalez;
+    // Mostovka o kus kratší, kterou hráč zjevně nedokresluje (komise neradí).
+    return havarie === null && mezeraUBrehuStojiZaRec(editor.navrh, uroven, klidStavby) ? nalez : null;
+  }
+
+  /**
+   * Výkres je chvíli beze změny (`KLID_PRED_ZNACKOU`): mostovka, které k břehu chybí poslední
+   * díl, pak dostane značku a nabídku dotažení, i když hráč nic jiného nestaví. Každá změna
+   * návrhu čekání pouští znovu; rozdělaný tah a otevřené okno ho prodlužují.
+   */
+  function hlidejKlid(): void {
+    klidStavby = false;
+    window.clearTimeout(casovacKlidu);
+    casovacKlidu = window.setTimeout(() => {
+      if (editor.tah !== null || brnk !== null || otevreneOkno()) {
+        hlidejKlid();
+        return;
+      }
+      klidStavby = true;
+      if (rezim !== "stavba") return;
+      oznacSlozeni();
+      platno.prekresli();
+    }, KLID_PRED_ZNACKOU);
   }
 
   /** Nadpis a krátká věta značky o mezeře. */
@@ -4830,8 +4906,11 @@ export function spustUroven(
     }
     if (rezim === "stavba") {
       // Značka mezery u břehu se právě objevila: nabídka dotažení. Když zmizí, zmizí i nabídka.
-      if (mezera?.druh === "breh" && klic !== ohlasenaZnacka) nabidniDotazeniUZnacky();
-      else if (mezera?.druh !== "breh" && poleHlaseni.dataset.mezera) skryjHlaseni();
+      // Upozornění na rozpočet ani jinou nabídku s tlačítkem nepřepisuje; značka svítí i tak.
+      const jineHlaseni = poleHlaseni.dataset.rozpocet !== undefined || (poleHlaseni.querySelector("button") !== null && !poleHlaseni.dataset.mezera);
+      if (mezera?.druh === "breh" && klic !== ohlasenaZnacka) {
+        if (!jineHlaseni) nabidniDotazeniUZnacky();
+      } else if (mezera?.druh !== "breh" && poleHlaseni.dataset.mezera) skryjHlaseni();
       ohlasenaZnacka = klic;
     }
   }
@@ -4879,14 +4958,21 @@ export function spustUroven(
   /** Právě běží dotažení z tlačítka: návrat ke stavbě při něm nabídku u značky neukazuje znovu. */
   let dotahujeSe = false;
 
+  /** Ukázalo by se teď hlášení s tlačítkem u značky mezery u břehu? Značka svítí a dotáhnout jde. */
+  function nabidneDotazeniUZnacky(): boolean {
+    return !dotahujeSe && rezim === "stavba" && mezeraStavby()?.druh === "breh" && nabidkaDotazeni() !== null;
+  }
+
   /** Hlášení s tlačítkem u značky mezery u břehu při stavbě; nic, když značka nesvítí nebo dotáhnout nejde. */
   function nabidniDotazeniUZnacky(): void {
-    if (dotahujeSe || mezeraStavby()?.druh !== "breh") return;
+    if (!nabidneDotazeniUZnacky()) return;
     const nabidka = nabidkaDotazeni();
     const akce = akceDotazeni("stavba");
     if (!nabidka || !akce) return;
     ukazHlaseni(t("mezera.dotahnout.veta", { metru: metryDotazeni(nabidka.metru) }), "varovani", false, akce);
     poleHlaseni.dataset.mezera = "dotahnout";
+    // Značka na výkresu teď ztrácí popisek (říkal by totéž).
+    platno.prekresli();
   }
 
   /**
@@ -4915,16 +5001,22 @@ export function spustUroven(
     if (!poleHlaseni.dataset.rozpocet) ukazHlaseni(t("mezera.dotazeno", { pocet: celeCislo(dilu) }), "info", true);
   }
 
+  /** Dotažení, které pruh výsledku nabídne: zkouška neprošla a most má mezeru u břehu, kterou dotáhnout jde. */
+  function dotazeniPoZkousce(b: Beh): ReturnType<typeof nabidkaDotazeni> {
+    const v = b.vysledek;
+    return v !== null && !v.pruchod && v.mezera && !b.pokus && b.navrh === editor.navrh ? nabidkaDotazeni() : null;
+  }
+
   /**
    * Tlačítko „Dotáhnout k břehu“ v pruhu výsledku zkoušky, která neprošla a má mezeru u břehu,
-   * kterou dotáhnout jde. Kde je mezera příčinou, o které pruh mluví (kód příčiny `mezera`), je
-   * hlavním tlačítkem místo „Upravit most“; u mostu, který se navíc složil nebo zlomil, stojí vedle.
+   * kterou dotáhnout jde. Je hlavním tlačítkem místo „Upravit most“ a věta pruhu radí totéž:
+   * most s mezerou projít nemůže, ať se na něm stalo cokoli dalšího (v 1-02 pruh mostu, který
+   * se bez posledního dílu složil, radil šikmý prut, a po samotném dotažení most prošel).
    */
   function obnovDotazeniVPruhu(b: Beh): void {
     const tlacitko = prvek('[data-akce="vysledek-dotahnout"]', HTMLElement);
-    const v = b.vysledek;
-    const nabidka = v !== null && !v.pruchod && v.mezera && !b.pokus && b.navrh === editor.navrh ? nabidkaDotazeni() : null;
-    const hlavni = nabidka !== null && document.body.dataset.kodPriciny === "mezera";
+    const nabidka = dotazeniPoZkousce(b);
+    const hlavni = nabidka !== null;
     tlacitko.hidden = nabidka === null;
     tlacitko.classList.toggle("tlacitko--hlavni", hlavni);
     if (!nabidka) return;
@@ -5077,6 +5169,8 @@ export function spustUroven(
    */
   function radaKNezdaru(b: Beh, n: Nezdar): string {
     if (havarie) return "";
+    // Most s mezerou u břehu, kterou jde dotáhnout: pruh radí dotažení a jiná rada by mu odporovala.
+    if (dotazeniPoZkousce(b)) return "";
     if (n.druh === "kmitani") {
       const r = rozborBehu(b);
       return r ? radaKeKmitani(r, true) : "";
@@ -5173,7 +5267,11 @@ export function spustUroven(
    */
   function vetaZaberu(b: Beh, u: UdalostZaberu): string {
     if (u.druh === "sjeti") return t("vysledek.prvni.sjeti");
-    if (u.druh === "pad") return t("vysledek.prvni.pad");
+    if (u.druh === "pad") {
+      // O mezeře na trase hra ví: neříká „nebo je moc prověšená“, ale že mostovka chybí.
+      const mezera = mezeryTras(b.navrh, uroven)[0];
+      return t(!mezera ? "vysledek.prvni.pad" : mezera.trasa.druh === "kolej" ? "vysledek.prvni.pad.kolej" : "vysledek.prvni.pad.mezera");
+    }
     if (u.druh === "lod") return popisPoruchy(u);
     if (pretrzenoNapinakem(b, u)) return vetaOPoruseni(b, u);
     const prvekPrutu = b.navrh.pruty[u.prut]?.prvek;
@@ -5186,6 +5284,16 @@ export function spustUroven(
     // styčník to nespraví, napínáky ano.
     if (b.nedopnuto !== null && b.dopnutoMarne === null) return `${veta} ${t("rada.nedopnuto", { mm: celeCislo(Math.round(1000 * b.nedopnuto)) })}`;
     return `${veta} ${radaKPoruseni(u.zpusob, b.navrh, u.prut)}`.trim();
+  }
+
+  /**
+   * Tlačítko „Dotáhnout k břehu“ k větám během zkoušky mostu s mezerou u břehu: hlášení při
+   * spuštění ho má a věta záběru, která ho za pár vteřin vystřídá, ho nesmí vzít (hráč po něm
+   * sahal a zmizelo mu pod rukou). Drží se až do výsledku; pruh výsledku má vlastní.
+   */
+  function dotazeniVeZkousce(b: Beh): AkceHlaseni | undefined {
+    if (b.pokus || b.zlom || b.navrh !== editor.navrh || rozborMezery(b.navrh, uroven)?.druh !== "breh") return undefined;
+    return akceDotazeni("zkouska") ?? undefined;
   }
 
   /**
@@ -5264,7 +5372,7 @@ export function spustUroven(
       // Vypnutý záběr: nic nezpomaluje ani nepřibližuje, ale co povolilo, se hráč dozví hned.
       if (cas < okamzik) return;
       if (z.prut !== null) b.oznaceny = z.prut;
-      ukazHlaseni(z.veta, "varovani", false);
+      ukazHlaseni(z.veta, "varovani", false, dotazeniVeZkousce(b));
       b.zaber = { stav: "hotovo" };
       obnovAnalyzu();
       return;
@@ -5281,7 +5389,7 @@ export function spustUroven(
       z.nabeh = plna;
       minulyZaber = z.klic;
       if (z.prut !== null) b.oznaceny = z.prut;
-      ukazHlaseni(z.veta, "varovani", false);
+      ukazHlaseni(z.veta, "varovani", false, dotazeniVeZkousce(b));
       document.body.dataset.zaber = "bezi";
       obnovAnalyzu();
     }
@@ -5498,7 +5606,7 @@ export function spustUroven(
     b.vysledekUkazan = false;
     b.oznaceny = z.prut;
     prehravani = { ...prehravani, cas: Math.max(0, zacatekZaberu(z.zaber.okamzik, z.tempo) - 0.3), bezi: true };
-    ukazHlaseni(z.veta, "varovani", false);
+    ukazHlaseni(z.veta, "varovani", false, dotazeniVeZkousce(b));
     document.body.dataset.zaznamPoruseni = z.zaber.okamzik.toFixed(3);
     obnovOsu();
     obnovAnalyzu();
@@ -6199,6 +6307,9 @@ export function spustUroven(
       pricina = vysledek.neporuseny
         ? [t("vysledek.kratce.nanecisto", { castka }), nejde ? t("vysledek.kratce.nanecisto.nejde") : ""].filter((v) => v !== "").join(" ")
         : t(pretvoreny ? "vysledek.kratce.nanecisto.pretvoreny" : "vysledek.kratce.nanecisto.poruseny", { castka });
+    } else if (!obstal && !jePokus && dotazeniPoZkousce(b)) {
+      // Mezera u břehu, kterou jde dotáhnout, má přednost před vším, co se stalo potom.
+      pricina = t("vysledek.kratce.dotahnout", { metru: metryDotazeni(dotazeniPoZkousce(b)!.metru) });
     } else if (slozeniPruhu && !obstal) {
       // Co se stalo a co s tím; styčník, o kterém je řeč, má na výkresu kroužek.
       pricina = [t("vysledek.kratce.slozeni", { duvod: kratceOSlozeni(slozeniPruhu) }), radaPodPruhem ? "" : kratkaRadaKSlozeni(slozeniPruhu, b.navrh)].filter((v) => v !== "").join(" ");
@@ -7093,17 +7204,20 @@ export function spustUroven(
           return;
         }
         if (jePridavek(nastroj)) {
-          povesPridavek(nastroj, obrazNaSvet(kamera, platno.rozmer, misto));
+          povesPridavek(nastroj, obrazNaSvet(kamera, platno.rozmer, misto), misto);
           obnovPohled();
           return;
         }
         skryjHlaseni();
+        tahPrstem = klavesy.dotyk;
         editor.stiskni(obrazNaSvet(kamera, platno.rozmer, misto), {
           pridat: klavesy.shift,
           posouvat: klavesy.alt || nastroj === "vyber",
           bezKresleni: nastroj === "vyber",
           // Prstem se vybraný styčník nástrojem výběru chytá z dosahu cíle pro prst (44 px), ne jen pod hrotem.
           ...(klavesy.dotyk && nastroj === "vyber" ? { dosah: DOSAH_PRSTU / kamera.meritko } : {}),
+          // Kliknutí na značku závaží nebo tlumiče (visí pod styčníkem) vybere jeho styčník.
+          znacka: znackaZatezeU(editor.navrh, kamera, platno.rozmer, misto)?.stycnik ?? null,
         });
         obnovPohled();
       },
@@ -7117,7 +7231,7 @@ export function spustUroven(
           return;
         }
         if (rezim !== "stavba" || !editor.tah) return;
-        editor.tahni(obrazNaSvet(kamera, platno.rozmer, misto));
+        editor.tahni(obrazNaSvet(kamera, platno.rozmer, misto), (tahPrstem ? DOSAH_PRSTU : DOSAH_KONCE_TAHU) / kamera.meritko);
         oznacNapojeni();
         hlasTah();
         obnovPohled();
@@ -7979,4 +8093,5 @@ export function spustUroven(
       udaj("fyzika").textContent = t("pole.fyzikaNedostupna");
     });
   naplanujRozbor();
+  hlidejKlid();
 }

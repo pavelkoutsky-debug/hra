@@ -37,6 +37,32 @@ function mezi(v: number, min: number, max: number): number {
 }
 
 /** Tloušťka čáry prutu podle prvku, v pixelech při měřítku `m` pixelů na metr. */
+/**
+ * Styčník, jehož značka závaží nebo laděného tlumiče (bedna, pružina, popisek) leží pod bodem
+ * obrazu, a která z nich to je. Značky visí pod styčníkem, kam dosah styčníku nesahá: hráč kliká
+ * na bednu a čeká, že ji tím označí (zpráva „nejde označit tlumič a smazat deletem“). Rozměry
+ * jsou tytéž, jakými `nakresliNavrh` značky kreslí; popisek posunutý o řádek níž se počítá taky.
+ */
+export function znackaZatezeU(navrh: NavrhMostu, kamera: Kamera, rozmer: Rozmer, misto: Bod): { stycnik: number; co: "zavazi" | "ladeny" } | null {
+  const m = kamera.meritko;
+  const sirka = mezi(0.7 * m, 16, 44);
+  const vyska = 0.6 * sirka;
+  const RADEK = 22;
+  for (const st of navrh.stycniky) {
+    if (!st.zavazi && !st.tlumic) continue;
+    const p = svetNaObraz(kamera, rozmer, st);
+    const dx = Math.abs(misto.x - p.x);
+    const dy = misto.y - p.y;
+    if (dy < 0) continue;
+    if (st.zavazi && ((dx <= sirka / 2 + 2 && dy <= vyska + 2) || (dx <= 28 && dy <= vyska + RADEK))) return { stycnik: st.id, co: "zavazi" };
+    if (st.tlumic) {
+      const spodek = LADENY_TLUMIC.zaves * m + vyska;
+      if ((dx <= sirka / 2 + 2 && dy <= spodek + 2) || (dx <= SIRKA_POPISKU_TLUMICE / 2 - 8 && dy > spodek && dy <= spodek + RADEK + 13)) return { stycnik: st.id, co: "ladeny" };
+    }
+  }
+  return null;
+}
+
 export function tloustkaPrutu(prvek: IdPrvku, m: number): number {
   const druh = KATALOG[prvek].druh;
   // Ocelobetonová mostovka je na výkresu silnější než dřevěná, jako ve skutečnosti; kolejiště
@@ -364,8 +390,8 @@ function nakresliTah(
     ctx.arc(a.x + (b.x - a.x) * podil, a.y + (b.y - a.y) * podil, 3.5, 0, 2 * Math.PI);
     ctx.stroke();
   }
-  // Kde se tah chytil pilíře (pilíř tam dostane styčník): plný bod v kroužku.
-  if (tah.druh === "prut" && tah.napojeni) {
+  // Kde se tah nebo posunutý styčník chytil pilíře (pilíř tam dostane styčník): plný bod v kroužku.
+  if (tah.napojeni) {
     for (const bod of tah.napojeni) {
       const p = naObraz(bod);
       ctx.beginPath();

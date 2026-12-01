@@ -1,9 +1,18 @@
 // Dělení pilířů při porovnávání mostů (bez prohlížeče).
 //
-// Betonový pilíř je monolit: díly v přímce nad sebou jsou jeden sloup, ať je hráč rozdělil kdekoli
-// (`sestavMost` je do styčníku vetkne vždy). Editor pilíř dělí sám, když na něj hráč v nějaké
-// výšce napojí prut nebo lano. Kdo dva mosty porovnává podle tvaru (počet změn opravy
-// v Havarijní komisi, test „most z nápovědy jde nakreslit tahy“), nemá takové dělení počítat za rozdíl.
+// Betonový pilíř je monolit: díly v přímce nad sebou jsou do sebe vetknuté a vzpěrná délka se
+// bere za celý řetěz (`sestavMost`), ať je hráč rozdělil kdekoli. Editor pilíř dělí sám, když na
+// něj hráč v nějaké výšce napojí prut nebo lano. Kdo dva mosty porovnává podle tvaru (počet změn
+// opravy v Havarijní komisi, test „most z nápovědy jde nakreslit tahy“), nemá takové dělení
+// počítat za rozdíl.
+//
+// **Stejný výsledek zkoušky to neznamená.** Každý díl je ve výpočtu vlastní prvek, takže jinak
+// rozdělený pilíř je jiná síť a největší využití se o něco pohne (měřeno na mostech autora po
+// rozdělení pilířů navíc, M20): 4-01 až 4-05 a 6-03 do 0,003; 6-05 mistrovská 0,923 → 0,936;
+// 8-01 rozpočtová 0,761 → 0,766 (jedno dělení levého pylonu) a 0,784 (oba pylony po 3 m),
+// mistrovská 0,568 → 0,585 (limit bonusu 0,62). Medaile se nezměnily; hlídá to `test/tahy.test.ts`.
+// V 8-01 dělá ještě víc samo pořadí prutů a styčníků v návrhu (tentýž tvar 0,76 až 0,84).
+// Žebříček (`kanonMostu`) proto dělení pilířů nesrovnává: jiné dělení je tam jiný most.
 
 import { KATALOG } from "./katalog";
 import type { NavrhMostu, PrutNavrhu, StycnikNavrhu } from "./navrh";

@@ -6,7 +6,7 @@ import type { Bod } from "../data/geometrie";
 import type { IdPrvku } from "../data/katalog";
 import { zkontrolujNavrh, type DruhProblemu, type NavrhMostu, type ProblemNavrhu } from "../data/navrh";
 import type { Uroven } from "../data/uroven";
-import { pilirV, posunStycnik, posunStycniky, pridejNapojenyPrut, pridejPrut, stycnikV } from "./upravy";
+import { pilirV, posunNapojeneStycniky, posunNapojenyStycnik, pridejNapojenyPrut, pridejPrut, stycnikV } from "./upravy";
 
 /** Problémy, které kreslení neblokují: hráč je vyřeší později a zkouška na ně počká. */
 const NEBLOKUJE: ReadonlySet<DruhProblemu> = new Set(["nad-rozpocet"]);
@@ -51,9 +51,12 @@ export function duvodProtiTahu(navrh: NavrhMostu, uroven: Uroven, a: Bod, b: Bod
   return novyProblem(navrh, pridejNapojenyPrut(navrh, a, b, prvek), uroven);
 }
 
-/** Proč nejde styčník posunout do bodu `kam`; null, když jde. */
+/**
+ * Proč nejde styčník posunout do bodu `kam`; null, když jde. Styčník, který skončí uvnitř dílu
+ * pilíře, se na něj napojí (`posunNapojenyStycnik`); kontrola platí i pro rozdělený pilíř.
+ */
 export function duvodProtiPosunu(navrh: NavrhMostu, uroven: Uroven, stycnik: number, kam: Bod): DruhProblemu | null {
-  const posunuty = posunStycnik(navrh, stycnik, kam);
+  const posunuty = posunNapojenyStycnik(navrh, stycnik, kam);
   if (!posunuty) return "stycniky-na-stejnem-miste";
   return novyProblem(navrh, posunuty, uroven);
 }
@@ -66,7 +69,7 @@ export function duvodProtiPosunuSkupiny(
   dx: number,
   dy: number,
 ): DruhProblemu | null {
-  const posunuty = posunStycniky(navrh, stycniky, dx, dy);
+  const posunuty = posunNapojeneStycniky(navrh, stycniky, dx, dy);
   if (!posunuty) return "stycniky-na-stejnem-miste";
   return novyProblem(navrh, posunuty, uroven);
 }
