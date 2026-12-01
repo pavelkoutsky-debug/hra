@@ -161,7 +161,7 @@ describe("pokus s budičem", () => {
     }
   }, 120_000);
 
-  it("pokus jde pustit i na mostě dražším než rozpočet; zkouška s provozem ne", () => {
+  it("pokus i zkouška s provozem jdou pustit i na mostě dražším než rozpočet", () => {
     const chuda: Uroven = { ...uroven, rozpocet: 1000, inzenyrskyRozpocet: null };
     const prvniOdpoved = (vstup: { budic?: BudicZkousky; brnknuti?: { stycnik: number; sila: number } }): ZpravaZeZkousky => {
       const zpravy: ZpravaZeZkousky[] = [];
@@ -169,7 +169,9 @@ describe("pokus s budičem", () => {
       beh.prijmi({ typ: "start", vstup: { uroven: chuda, navrh: lavka, nasada: 1, verzeFyziky: VERZE_FYZIKY, ...vstup } });
       return zpravy[0]!;
     };
-    expect(prvniOdpoved({})).toMatchObject({ typ: "chyba", kod: "neplatny-vstup", podrobnosti: "nad-rozpocet" });
+    // Zkouška s provozem proběhne nanečisto (výsledek most za prošlý nepočítá, `test/rozpocet.test.ts`);
+    // rozpočet zavírá jen zkoušku do zlomu (`test/zlom.test.ts`).
+    expect(prvniOdpoved({}).typ).toBe("zacatek");
     expect(prvniOdpoved({ budic }).typ).toBe("zacatek");
     expect(prvniOdpoved({ brnknuti: { stycnik: stred, sila: 3000 } }).typ).toBe("zacatek");
   });

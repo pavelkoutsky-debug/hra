@@ -1116,6 +1116,12 @@ describe("souhrn deníku", () => {
       zkousekNadRozpocet: 0,
       hracuNadRozpoctem: 0,
       hracuSVymenou: 0,
+      zkousekNanecisto: 0,
+      hracuNanecisto: 0,
+      hracuNanecistoPrusli: 0,
+      hracuSNabidkouVymeny: 0,
+      hracuSNabidkouZlevneni: 0,
+      hracuSeZlevnenim: 0,
       znacky: {},
     });
     expect(souhrn.urovne[0]).toMatchObject({ uroven: "1-01", hracu: 1, zkousek: 0, hracuBezZkousky: 1, zkousekDoPruchodu: null, minutDoPruchodu: null });
@@ -1200,6 +1206,88 @@ describe("souhrn deníku", () => {
     const stary = JSON.parse(JSON.stringify(pul[1]!)) as ReturnType<typeof vytahDeniku>;
     for (const hraci of Object.values(stary.urovne)) for (const z of Object.values(hraci)) delete z.nadRozpoctem, delete z.vymen;
     expect(souhrnZVytahu(slucVytahy([pul[0]!, stary])).urovne[0]).toMatchObject({ hracuNadRozpoctem: 1, hracuSVymenou: 0 });
+  });
+
+  it("zkoušky nanečisto: kolik jich bylo, kolika hráčů a kdo po nich prošel v rozpočtu; nabídky a zlevnění", () => {
+    const anna = hlavicka("a1a1a1a1a1a1a1a1", "1111111111111111");
+    const bob = hlavicka("b2b2b2b2b2b2b2b2", "2222222222222222");
+    const cyril = hlavicka("c3c3c3c3c3c3c3c3", "3333333333333333");
+    const dana = hlavicka("d4d4d4d4d4d4d4d4", "4444444444444444");
+    const zk = (t: number, pruchod: boolean, navic: UdalostDeniku["data"] = {}): UdalostDeniku =>
+      u(t, "zkouska.konec", "1-03", { pruchod, sekund: t, pokus: null, cena: 100_000, prvni: null, medaile: { pruchod, rozpocet: false, mistrovska: false }, ...navic });
+    const nabidka = (t: number, data: UdalostDeniku["data"]): UdalostDeniku => u(t, "rozpocet.nabidka", "1-03", data);
+    const zlevneni = (t: number, data: UdalostDeniku["data"]): UdalostDeniku => u(t, "rozpocet.zlevneni", "1-03", data);
+    const davky = [
+      // Anna: nanečisto drží, hra nabídne zlevnění, Anna ho provede a potom projde.
+      davka(
+        [
+          u(0, "uroven.otevrena", "1-03"),
+          zk(10, false, { nadRozpoctem: 16_800, pricina: "nad-rozpoctem" }),
+          nabidka(11, { druh: "zlevneni", kde: "vysledek", prutu: 3, usetri: 20_800, o: 16_800 }),
+          zlevneni(12, { prutu: 3, usetreno: 20_800, zustalo: 0, vRozpoctu: true, kde: "vysledek" }),
+          zk(30, true, { nadRozpoctem: null }),
+        ],
+        0,
+        anna,
+      ),
+      // Bob: dvakrát nanečisto (jednou most spadl), nabídku výměny mostovky viděl, neprošel.
+      davka(
+        [
+          u(0, "uroven.otevrena", "1-03"),
+          nabidka(3, { druh: "mostovka", kde: "stavba", prutu: 2, usetri: 7_800, o: 2_100 }),
+          zk(10, false, { nadRozpoctem: 2_100, pricina: "poruseni", prvni: { prvek: "drevo-lehke", zpusob: "vzper", cas: 3 } }),
+          zk(20, false, { nadRozpoctem: 2_100, pricina: "nad-rozpoctem" }),
+        ],
+        0,
+        bob,
+      ),
+      // Cyril prošel dřív, než zkoušel nanečisto: „potom prošel“ se mu nepočítá.
+      davka([u(0, "uroven.otevrena", "1-03"), zk(10, true), zk(20, false, { nadRozpoctem: 500, pricina: "nad-rozpoctem" })], 0, cyril),
+      // Vymyšlené hodnoty souhrn nebere: průchod mostu nad rozpočtem, záporná částka, nabídka bez
+      // prutů a neznámého druhu, zlevnění bez prutů.
+      davka(
+        [
+          u(0, "uroven.otevrena", "1-03"),
+          zk(10, true, { nadRozpoctem: 900, medaile: { pruchod: true, rozpocet: true, mistrovska: true } }),
+          zk(20, false, { nadRozpoctem: -5 }),
+          zk(21, false, { nadRozpoctem: "hodně" }),
+          nabidka(22, { druh: "zlevneni", kde: "vysledek", prutu: 0, usetri: 0 }),
+          nabidka(23, { druh: "<script>", kde: "vysledek", prutu: 2, usetri: 10 }),
+          zlevneni(24, { prutu: 0, usetreno: 0, zustalo: 2 }),
+          zlevneni(25, { prutu: 1e9 }),
+        ],
+        0,
+        dana,
+      ),
+    ];
+    const souhrn = souhrnDeniku(davky).urovne[0]!;
+    expect(souhrn).toMatchObject({
+      hracu: 4,
+      zkousek: 9,
+      // Annin a Cyrilův průchod; Danin „průchod“ mostu nad rozpočtem hra poslat neumí.
+      pruchodu: 2,
+      hracuSPruchodem: 2,
+      medaile: { pruchod: 2, rozpocet: 0, mistrovska: 0 },
+      zkousekNanecisto: 5,
+      hracuNanecisto: 4,
+      hracuNanecistoPrusli: 1,
+      hracuSNabidkouVymeny: 1,
+      hracuSNabidkouZlevneni: 1,
+      hracuSeZlevnenim: 1,
+      // Zkouška nanečisto se mezi odmítnuté nepočítá.
+      zkousekOdmitnuto: 0,
+      zkousekNadRozpocet: 0,
+    });
+    // Most, který nanečisto držel, má v příčinách vlastní řádek; který nedržel, běžnou příčinu.
+    expect(souhrn.selhani).toMatchObject({ "obstál, ale nad rozpočtem": 3, "drevo-lehke/vzper": 1 });
+    // Výtahy jdou sloučit: průchod v pozdější části po zkoušce nanečisto v dřívější se pozná.
+    const pul = [vytahDeniku([davka(davky[0]!.udalosti.slice(0, 3), 0, anna), davky[1]!]), vytahDeniku([davka(davky[0]!.udalosti.slice(3), 1, anna), davky[2]!, davky[3]!])];
+    expect(pul[0]!.urovne["1-03"]![anna.hrac]).toMatchObject({ nanecisto: 1, nanecistoPruchod: false });
+    expect(souhrnZVytahu(slucVytahy(pul)).urovne[0]).toEqual(souhrn);
+    // Starší výtah bez těch údajů nic nerozbije.
+    const stary = JSON.parse(JSON.stringify(pul[0]!)) as ReturnType<typeof vytahDeniku>;
+    for (const hraci of Object.values(stary.urovne)) for (const z of Object.values(hraci)) delete z.nanecisto, delete z.nanecistoPruchod, delete z.nabidekVymeny, delete z.nabidekZlevneni, delete z.zlevneni;
+    expect(souhrnZVytahu(slucVytahy([stary, pul[1]!])).urovne[0]).toMatchObject({ zkousekNanecisto: 2, hracuNanecisto: 2, hracuNanecistoPrusli: 0, hracuSNabidkouVymeny: 0, hracuSNabidkouZlevneni: 0, hracuSeZlevnenim: 1 });
   });
 
   it("značky o mostovce mimo trasu se počítají po úrovních a jen ty, které hra posílá", () => {

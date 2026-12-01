@@ -267,7 +267,7 @@ describe("výzvy o efektivitu", () => {
     await rozbalPaletu(stranka);
     await akce("zlom").click();
     expect(await telo("rezim")).toBe("stavba");
-    expect(await udaj("hlaseni")).toBe("Zkouška nejde: most je o 10 454 Kč nad rozpočtem.");
+    expect(await udaj("hlaseni")).toBe("Do zlomu jde jen most v rozpočtu: tenhle je o 10 454 Kč dražší.");
     await stranka.locator(PLATNO).focus();
     await stranka.keyboard.press("d");
     expect(await telo("rezim")).toBe("stavba");

@@ -265,6 +265,10 @@ describe("zápis do žebříčku", () => {
     await odmitnuto(zapis(RESENI["1-02"]!.pruchod, { otisk: "0123456789abcdef" }), 422, "pravidla");
     const drahy: NavrhMostu = { ...mistrovsky, pruty: mistrovsky.pruty.map((q) => (q.prvek === "mostovka-drevo" ? q : { ...q, prvek: "ocel-tezka" as const })) };
     if (cenaNavrhu(drahy) > uroven.rozpocet!) await odmitnuto(zapis(drahy, { otisk: "0123456789abcdef" }), 422, "pravidla");
+    // Hra most nad rozpočtem zkouší nanečisto a zná jeho pravý otisk: server ho odmítne i s ním
+    // (a zkouška sama takový most za prošlý nepočítá, `test/rozpocet.test.ts`).
+    expect(cenaNavrhu(drahy)).toBeGreaterThan(uroven.rozpocet!);
+    await odmitnuto(zapis(drahy), 422, "pravidla");
     // Kód, který není most, a kód s jedním znakem jinak (kontrolní součet).
     await odmitnuto(zapis(mistrovsky, { kod: "tohle-neni-most" }), 422, "most");
     const kod = zakodujMost(mistrovsky);

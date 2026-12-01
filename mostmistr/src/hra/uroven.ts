@@ -54,11 +54,13 @@ import { nakresliObrazekMostu, SIRKA_OBRAZKU, VYSKA_OBRAZKU } from "../vykres/ob
 import { pripojOvladani } from "../vykres/ovladani";
 import { Platno } from "../vykres/platno";
 import { nakresliProvoz } from "../vykres/provoz";
+import { nakresliCenovky } from "../vykres/cenovky";
 import { nakresliCislaVyuziti, type CisloVyuziti } from "../vykres/cisla";
 import { nakresliKrivku, nakresliPrubeh, stropGrafu, vrcholyKrivky, type BodKrivky } from "../vykres/grafy";
 import { nakresliSpodekVykresu, nakresliVrsekVykresu, nakresliVykres } from "../vykres/vykres";
 import { UlozenaVrstva } from "../vykres/vrstva";
 import { frekvenceBudice, jeStaly } from "../zkouska/budic";
+import { navrhniZlevneni, nejdrazsiPruty, type DrahyPrut, type Zlevneni } from "../zkouska/zlevneni";
 import { KlientZkousky } from "../zkouska/klient";
 import { jeClovek, lideNaMosteVeSnimku, type PopisUcastnika } from "../zkouska/provoz";
 import type {
@@ -241,6 +243,13 @@ function jePridavek(nastroj: string): nastroj is Pridavek {
   return (PRIDAVKY as readonly string[]).includes(nastroj);
 }
 
+/**
+ * Zkouška nanečisto, kterou most obstál: je dražší než rozpočet úrovně, takže neprošel
+ * (`pruchod` je false), ale nic se na něm nestalo. Není to nezdar stavby: hra neradí, jak most
+ * zpevnit, ale nabídne zlevnění.
+ */
+const drziNanecisto = (v: VysledekZkousky | null | undefined): boolean => v?.nadRozpoctem?.obstal === true;
+
 /** Tlačítko v hlášení nad výkresem: háček `data-akce`, popisek, bublina a co udělá. */
 interface AkceHlaseni {
   id: string;
@@ -382,6 +391,8 @@ interface Beh {
    */
   nahled?: boolean;
   nahledZapsan?: boolean;
+  /** Deník už ví, že pruh výsledku nabídl zlevnění mostu nad rozpočtem. */
+  nabidkaZapsana?: boolean;
   /**
    * Styčník návrhu (pořadí), o kterém mluví pruh výsledku, když to není prut: kde most ležel
    * na zemi, ze které podpory sjel, který styčník mostovky nic nedrží. Na výkresu má kroužek.
@@ -726,8 +737,8 @@ export function spustUroven(
    * a otisk musí sedět, takže se pamatuje jen to, co zkouška opravdu vrátila.
    */
   const otiskyProZebricek = new Map<string, { bezna?: string; zlom?: string }>();
-  /** Proč most po běžné zkoušce téhle návštěvy do žebříčku nesmí: neprošel, nebo se na něm něco porušilo. */
-  const nezdaryProZebricek = new Map<string, "neprosel" | "poruseny">();
+  /** Proč most po běžné zkoušce téhle návštěvy do žebříčku nesmí: neprošel, něco se na něm porušilo, nebo je nad rozpočtem. */
+  const nezdaryProZebricek = new Map<string, "neprosel" | "poruseny" | "drahy">();
   /** Výzva z odkazu: soupeřův most, který má hráč v téhle úrovni překonat cenou. */
   let vyzvaOdkazu: { kod: string; cena: number } | null = sandbox === null ? vyzvaZKodu(uloziste.vyzvaOdkazu(uroven.id)) : null;
   // Případ Havarijní komise začíná mostem, který spadl; rozdělaná oprava má přednost.
@@ -792,6 +803,21 @@ export function spustUroven(
   function obalkaStavby(): VysledekZkousky["obalka"] | null {
     const vysledek = platnaObalka();
     return vysledek ? (vysledek.obalkaDoPoruseni ?? vysledek.obalka) : null;
+  }
+
+  /** Cenovky se počítají jednou pro každý návrh, ne při každém překreslení. */
+  let cenovky: { navrh: NavrhMostu; drahe: DrahyPrut[] } | null = null;
+
+  /**
+   * Pruty, u kterých výkres při stavbě ukáže cenovku: nejvýš tři nejdražší mimo mostovku na
+   * cestě, dokud je most nad rozpočtem. Komise rozpočet nemá a neradí.
+   */
+  function cenovkyStavby(): DrahyPrut[] {
+    if (havarie !== null || uroven.rozpocet === null) return [];
+    if (cenovky?.navrh !== editor.navrh) {
+      cenovky = { navrh: editor.navrh, drahe: cenaNavrhu(editor.navrh) > uroven.rozpocet ? nejdrazsiPruty(editor.navrh, uroven) : [] };
+    }
+    return cenovky.drahe;
   }
 
   /** Spodní vrstva výkresu uložená pro přehrávání zkoušky. */
@@ -885,6 +911,25 @@ export function spustUroven(
       obalka: obalka?.map((o) => ({ vyuziti: o.vyuziti, tah: o.zpusob === ZPUSOB_TAH })) ?? null,
     });
     if (cisla && obalka && !editor.tah) nakresliCislaVyuziti(ctx, cislaZObalky(obalka.map((o) => o.vyuziti)));
+    // Most nad rozpočtem: cenovky u nejdražších prutů, ať je vidět, kde peníze jsou.
+    const drahe = stavi && !editor.tah ? cenovkyStavby() : [];
+    const stavCenovek = drahe.map((d) => `${d.poradi + 1}:${d.cena}`).join(";");
+    if ((document.body.dataset.cenovky ?? "") !== stavCenovek) {
+      if (stavCenovek === "") delete document.body.dataset.cenovky;
+      else document.body.dataset.cenovky = stavCenovek;
+    }
+    if (drahe.length > 0) {
+      const podleId = new Map(editor.navrh.stycniky.map((st) => [st.id, st]));
+      nakresliCenovky(
+        ctx,
+        drahe.flatMap((d) => {
+          const prut = editor.navrh.pruty[d.poradi];
+          const a = prut && podleId.get(prut.a);
+          const b = prut && podleId.get(prut.b);
+          return a && b ? [{ a: bodNavrhu(a), b: bodNavrhu(b), text: koruny(d.cena).replace(/[\u00a0\u202f]/g, " ") }] : [];
+        }),
+      );
+    }
     if (brnk) nakresliBrnknuti(ctx, brnk);
     const obrysNapovedy = stavi ? (napoveda?.obrys ?? null) : null;
     if (obrysNapovedy) nakresliObrys(ctx, obrysNapovedy);
@@ -1058,9 +1103,10 @@ export function spustUroven(
       !uloziste.zkouselPrvniUroven &&
       editor.navrh.pruty.length > 0 &&
       mezeryTras(editor.navrh, uroven).length === 0 &&
-      // Most, který zkouška odmítne (dražší než rozpočet, proti pravidlům), ke zkoušce nevybízí:
-      // bublina by radila opak hlášení, které hráči říká, co má nejdřív spravit.
-      prekazkyZkousky(editor.navrh, uroven).length === 0;
+      // Most proti pravidlům úrovně a most dražší než rozpočet ke zkoušce nevybízejí. Ten drahý
+      // by hra sice pustila nanečisto, ale slovo má hlášení o rozpočtu s tlačítkem výměny:
+      // bublina by ho zakryla a hráč by měl na obrazovce dvě výzvy naráz.
+      prekazkyZkousky(editor.navrh, uroven, true).length === 0;
     tlacitko.classList.toggle("tlacitko--vyzva", ukazat);
     if (ukazat) document.body.dataset.vyzvaZkousky = "ano";
     else delete document.body.dataset.vyzvaZkousky;
@@ -1572,22 +1618,62 @@ export function spustUroven(
     delete poleHlaseni.dataset.rozpocet;
   }
 
-  // ---- Rozpočet: upozornění při stavbě a výměna mostovky mimo cestu ----
+  // ---- Rozpočet: upozornění při stavbě, výměna mostovky mimo cestu a zlevnění po zkoušce ----
 
   const jeNadRozpoctem = (navrh: NavrhMostu): boolean => uroven.rozpocet !== null && cenaNavrhu(navrh) > uroven.rozpocet;
+  /** O kolik korun je most na výkresu dražší než rozpočet úrovně (0, když se vejde). */
+  const oKolikNadRozpoctem = (navrh: NavrhMostu): number => (uroven.rozpocet === null ? 0 : Math.max(0, cenaNavrhu(navrh) - uroven.rozpocet));
   /** Byl most při poslední změně nad rozpočtem? Upozorní se jen na přechod z „vejde se“. */
   let bylNadRozpoctem = jeNadRozpoctem(editor.navrh);
 
-  /** Odkud hráč výměnu mostovky pustil: z upozornění při stavbě, po nepuštěné zkoušce, po Importu. */
-  type MistoVymeny = "stavba" | "zkouska" | "import";
+  /**
+   * Kde hráč nabídku (výměna mostovky, zlevnění) uviděl a odkud ji pustil: z upozornění při
+   * stavbě, po nepuštěné zkoušce do zlomu, po Importu, z pruhu výsledku.
+   */
+  type MistoVymeny = "stavba" | "zkouska" | "import" | "vysledek";
 
   /**
    * Co by šlo vyměnit za levnější prut (pruty z mostovky mimo cestu); null, když nic, když se
    * most zvedá (rameno za opěrou bývá záměr) a v Havarijní komisi, kde se počítají změny.
    */
+  const moznaVymena = (navrh: NavrhMostu): VymenaMostovky | null => (havarie !== null ? null : vymenaMostovky(navrh, uroven));
+
   function nabidkaVymeny(): VymenaMostovky | null {
-    if (havarie !== null || rezim !== "stavba") return null;
-    return vymenaMostovky(editor.navrh, uroven);
+    return rezim === "stavba" ? moznaVymena(editor.navrh) : null;
+  }
+
+  /**
+   * Výsledek zkoušky nanečisto, podle kterého jde most na výkresu zlevnit: zkouška téhož návrhu,
+   * kterou hráč viděl do konce, most při ní obstál a je nad rozpočtem. Komise neradí.
+   */
+  function vysledekProZlevneni(): VysledekZkousky | null {
+    const v = platnaObalka();
+    return havarie === null && v !== null && beh?.vysledekUkazan === true && drziNanecisto(v) ? v : null;
+  }
+
+  /**
+   * Co hra mostu nad rozpočtem nabídne jedním tlačítkem. Nejdřív výměnu mostovky mimo cestu
+   * za nejlevnější prut (mostovka tam nemá co dělat a nabízí se i bez zkoušky); když žádná
+   * není a most při zkoušce nanečisto `poZkousce` obstál bez porušení, zlevnění podle jejích
+   * čísel (pruty s rezervou za levnější prvek). Null, když není co nabídnout.
+   */
+  type NabidkaUspory = { druh: "mostovka"; vymena: VymenaMostovky } | { druh: "zlevneni"; zlevneni: Zlevneni };
+  function nabidkaUspory(navrh: NavrhMostu, poZkousce: VysledekZkousky | null): NabidkaUspory | null {
+    const vymena = moznaVymena(navrh);
+    if (vymena) return { druh: "mostovka", vymena };
+    const zlevneni = havarie === null && poZkousce?.neporuseny ? navrhniZlevneni(navrh, uroven, poZkousce.obalka) : null;
+    return zlevneni ? { druh: "zlevneni", zlevneni } : null;
+  }
+
+  /** Tlačítko nabídky do hlášení nad výkresem. */
+  function akceUspory(nabidka: NabidkaUspory, kde: MistoVymeny): AkceHlaseni {
+    return nabidka.druh === "mostovka" ? akceVymeny(nabidka.vymena, kde) : akceZlevneni(nabidka.zlevneni, kde);
+  }
+
+  /** Zapíše do deníku, že hra nabídku ukázala: bez toho se neví, kolika hráčům se nabídla. */
+  function zapisNabidku(nabidka: NabidkaUspory, kde: MistoVymeny): void {
+    const [prutu, usetri] = nabidka.druh === "mostovka" ? [nabidka.vymena.pruty.length, nabidka.vymena.usetri] : [nabidka.zlevneni.vymeny.length, nabidka.zlevneni.usetri];
+    zapis("rozpocet.nabidka", { druh: nabidka.druh, kde, prutu, usetri, o: oKolikNadRozpoctem(editor.navrh) });
   }
 
   function akceVymeny(vymena: VymenaMostovky, kde: MistoVymeny): AkceHlaseni {
@@ -1600,19 +1686,33 @@ export function spustUroven(
     };
   }
 
-  /** Krátké hlášení, o kolik je most nad rozpočtem, s tlačítkem výměny, když jde. */
-  function hlasNadRozpoctem(): void {
+  /** Bublina tlačítka zlevnění: kolik prutů a korun, a že je to odhad. */
+  const popisZlevneni = (zlevneni: Zlevneni): string => t("rozpocet.zlevnit.popis", { pocet: celeCislo(zlevneni.vymeny.length), castka: koruny(zlevneni.usetri) });
+
+  function akceZlevneni(zlevneni: Zlevneni, kde: MistoVymeny): AkceHlaseni {
+    return { id: "zlevnit", text: t("rozpocet.zlevnit"), popis: popisZlevneni(zlevneni), proved: () => zlevniMost(kde) };
+  }
+
+  /**
+   * Krátké hlášení, o kolik je most nad rozpočtem, s jedním tlačítkem, když je co nabídnout
+   * (`nabidkaUspory`). Nabídka se do deníku zapíše, jen když se objeví (ne při každé další
+   * úpravě, dokud hlášení svítí).
+   */
+  function hlasNadRozpoctem(kde: MistoVymeny = "stavba"): void {
     if (uroven.rozpocet === null) return;
-    const vymena = nabidkaVymeny();
-    ukazHlaseni(t("rozpocet.prekrocen", { castka: koruny(cenaNavrhu(editor.navrh) - uroven.rozpocet) }), "varovani", false, vymena ? akceVymeny(vymena, "stavba") : undefined);
+    const nabidka = rezim === "stavba" ? nabidkaUspory(editor.navrh, vysledekProZlevneni()) : null;
+    const akce = nabidka ? akceUspory(nabidka, kde) : undefined;
+    const svitila = akce !== undefined && poleHlaseni.querySelector(`[data-akce="${akce.id}"]`) !== null;
+    ukazHlaseni(t("rozpocet.prekrocen", { castka: koruny(oKolikNadRozpoctem(editor.navrh)) }), "varovani", false, akce);
     poleHlaseni.dataset.rozpocet = "nad";
+    if (nabidka && !svitila) zapisNabidku(nabidka, kde);
   }
 
   /**
    * Po každé změně návrhu: když cena právě přelezla rozpočet úpravou při stavbě (ne krokem
    * Zpět, Znovu ani Importem), řekne o kolik; jednou na každé překročení. Když se most do
-   * rozpočtu vrátí, hlášení o rozpočtu zmizí, ať je odkudkoli (upozornění při stavbě, nepuštěná
-   * zkouška, Import): poznají se podle `data-rozpocet` na poli hlášení.
+   * rozpočtu vrátí, hlášení o rozpočtu zmizí, ať je odkudkoli (upozornění při stavbě, zkouška
+   * do zlomu, Import): poznají se podle `data-rozpocet` na poli hlášení.
    */
   function hlidejRozpocet(): void {
     const nad = jeNadRozpoctem(editor.navrh);
@@ -1668,14 +1768,53 @@ export function spustUroven(
   }
 
   /**
-   * Proč zkoušku (nebo most z Importu) nejde pustit; u rozpočtu s tlačítkem výměny, když jde.
-   * Hlášení o rozpočtu se označí, aby zmizelo, jakmile se most do rozpočtu vrátí (`hlidejRozpocet`):
+   * Zlevnění jedním klikem po zkoušce nanečisto: pruty, kterým zkouška naměřila rezervu, se
+   * vymění za levnější prvek (těžký trám za lehký, těžký profil za lehký), jeden krok Zpět.
+   * Je to odhad: hlášení řekne kolik prutů, kolik korun a jestli se most do rozpočtu vešel,
+   * ne že projde; o tom rozhodne další zkouška.
+   */
+  function zlevniMost(kde: MistoVymeny): void {
+    const nabidka = rezim === "stavba" ? nabidkaUspory(editor.navrh, vysledekProZlevneni()) : null;
+    if (nabidka?.druh !== "zlevneni") {
+      skryjHlaseni();
+      return;
+    }
+    const { zlevneni } = nabidka;
+    editor.zrusTah();
+    const pred = cenaNavrhu(editor.navrh);
+    const { vymeneno, zustalo, duvod } = editor.vymenPrvky(zlevneni.vymeny);
+    const po = cenaNavrhu(editor.navrh);
+    const nad = uroven.rozpocet !== null && po > uroven.rozpocet;
+    zapis("rozpocet.zlevneni", { prutu: vymeneno, usetreno: pred - po, zustalo, vRozpoctu: !nad, kde });
+    canvas.focus({ preventScroll: true });
+    if (vymeneno === 0) {
+      ukazHlaseni(t("rozpocet.vymena.nejde", { duvod: duvod ? textDuvodu(duvod, zlevneni.vymeny[0]?.prvek ?? null) : "" }).trim(), "varovani", true);
+      return;
+    }
+    const data = { pocet: celeCislo(vymeneno), usetreno: koruny(pred - po) };
+    const vety = [nad ? t("rozpocet.zlevneno.nad", { ...data, castka: koruny(po - uroven.rozpocet!) }) : t("rozpocet.zlevneno", data)];
+    if (zustalo > 0) vety.push(t("rozpocet.vymeneno.zustalo", { pocet: celeCislo(zustalo) }));
+    // Hlášení nemizí samo: říká, co se s mostem stalo, a zmizí s další úpravou (`hlidejRozpocet`).
+    ukazHlaseni(vety.join(" "), nad || zustalo > 0 ? "varovani" : "info", false);
+    poleHlaseni.dataset.rozpocet = "vymena";
+  }
+
+  /**
+   * Proč zkoušku (nebo most z Importu) nejde pustit. Rozpočet zavírá jen zkoušku do zlomu
+   * (běžná zkouška mostu nad rozpočtem proběhne nanečisto): hlášení řekne o kolik, s tlačítkem
+   * výměny, když jde, a označí se, aby zmizelo, jakmile se most do rozpočtu vrátí (`hlidejRozpocet`):
    * s tlačítkem samo nemizí a svítilo by dál i nad mostem, který už zkoušku pustí.
    */
   function hlasPrekazku(druh: DruhProblemu, kde: "zkouska" | "import"): void {
-    const vymena = druh === "nad-rozpocet" ? nabidkaVymeny() : null;
-    ukazHlaseni(textDuvodu(druh, null), "varovani", vymena === null, vymena ? akceVymeny(vymena, kde) : undefined);
-    if (druh === "nad-rozpocet") poleHlaseni.dataset.rozpocet = "nad";
+    if (druh !== "nad-rozpocet") {
+      ukazHlaseni(textDuvodu(druh, null), "varovani", true);
+      return;
+    }
+    const vymena = nabidkaVymeny();
+    const svitila = poleHlaseni.querySelector('[data-akce="vymenit-mostovku"]') !== null;
+    ukazHlaseni(t("zlom.nadRozpocet", { castka: koruny(oKolikNadRozpoctem(editor.navrh)) }), "varovani", vymena === null, vymena ? akceVymeny(vymena, kde) : undefined);
+    poleHlaseni.dataset.rozpocet = "nad";
+    if (vymena && !svitila) zapisNabidku({ druh: "mostovka", vymena }, kde);
   }
 
   /**
@@ -1688,14 +1827,7 @@ export function spustUroven(
   }
 
   function textDuvodu(duvod: DruhProblemu, prvekPrutu: IdPrvku | null): string {
-    if (duvod === "nad-rozpocet" && uroven.rozpocet !== null) {
-      // O kolik a co s tím: nováček staví podpěry z mostovky (nejdražší prvek) a neví, kde ušetřit.
-      const vety = [t("duvod.nad-rozpocet.oKolik", { castka: koruny(cenaNavrhu(editor.navrh) - uroven.rozpocet) })];
-      // Mostovka mimo cestu: věta a tlačítko výměny (`hlasPrekazku`). U mostu, který se zvedá,
-      // může být mostovka za opěrou záměr (rameno) a komise neradí: tam ani jedno.
-      if (nabidkaVymeny()) vety.push(t("duvod.nad-rozpocet.mostovka"));
-      return vety.join(" ");
-    }
+    if (duvod === "nad-rozpocet" && uroven.rozpocet !== null) return t("rozpocet.prekrocen", { castka: koruny(oKolikNadRozpoctem(editor.navrh)) });
     if (duvod === "prut-dlouhy") {
       return prvekPrutu
         ? t("duvod.prut-dlouhy", { prvek: nazevPrvku(prvekPrutu), delka: cislo(KATALOG[prvekPrutu].nejvetsiDelka, 0) })
@@ -1988,7 +2120,7 @@ export function spustUroven(
       ukazHlaseni(t("dopnuti.bezLan"), "info", true);
       return;
     }
-    const prekazka = prekazkyZkousky(editor.navrh, uroven).filter((p) => p.druh !== "nad-rozpocet")[0];
+    const prekazka = prekazkyZkousky(editor.navrh, uroven)[0];
     if (prekazka) {
       ukazHlaseni(textDuvodu(prekazka.druh, null), "varovani", true);
       return;
@@ -3421,11 +3553,12 @@ export function spustUroven(
   function spustZkousku(brnknuti?: { stycnik: number; sila: number }, budic?: BudicZkousky, zlom = false): void {
     if (rezim !== "stavba") return;
     editor.zrusTah();
-    // Brnknout a rozkmitat budičem se dá i most dražší, než je rozpočet; zkoušet ne, a to ani
-    // do zlomu (únosnost na korunu se měří jen u mostu, který se do rozpočtu vejde).
+    // Most dražší, než je rozpočet, se zkoušet smí: běžná zkouška je pak nanečisto (výsledek ho
+    // za prošlý nepočítá) a brnknutí ani budič nic nehodnotí. Rozpočet zavírá jen zkoušku do
+    // zlomu (únosnost na korunu se měří jen u mostu, který se do rozpočtu vejde).
     const pokus = brnknuti !== undefined || budic !== undefined;
     const druhPokusu = brnknuti ? "brnknuti" : budic ? "budic" : zlom ? "zlom" : null;
-    const prekazka = prekazkyZkousky(editor.navrh, uroven).filter((p) => !(pokus && p.druh === "nad-rozpocet"))[0];
+    const prekazka = prekazkyZkousky(editor.navrh, uroven, zlom)[0];
     if (prekazka) {
       hlasPrekazku(prekazka.druh, "zkouska");
       zapis("zkouska.odmitnuta", { duvod: prekazka.druh, pokus: druhPokusu, cena: cenaNavrhu(editor.navrh) });
@@ -3485,6 +3618,10 @@ export function spustUroven(
     beh = novy;
     delete document.body.dataset.zaber;
     delete document.body.dataset.kmitaniNadMez;
+    // Zkouška nanečisto: most je dražší než rozpočet úrovně a výsledek se nikam nepočítá.
+    const nanecisto = !pokus && !zlom ? oKolikNadRozpoctem(editor.navrh) : 0;
+    if (nanecisto > 0) document.body.dataset.nanecisto = String(nanecisto);
+    else delete document.body.dataset.nanecisto;
     // Zkoušku pouští gesto hráče, takže smí vzniknout zvuk.
     ozvuceni.probud();
     poslech = new Poslech(uroven, editor.navrh, brnknuti?.stycnik ?? -1);
@@ -3553,10 +3690,16 @@ export function spustUroven(
           nalez.druh === "presah" ? "zkouska.mezera.presah" : nalez.druh === "mimo-trasu" ? "zkouska.mezera.mimo" : mezera.trasa.druh === "kolej" ? "zkouska.mezera.kolej" : "zkouska.mezera";
         ukazHlaseni(t(klic, { od: cislo(mezera.od, 0), do: cislo(mezera.do, 0), x: cislo(nalez.misto.x, 0) }), "varovani", false);
       }
+      // Jinak střídmá poznámka, že tahle zkouška je jen nanečisto (zmizí s výsledkem nebo s větou záběru).
+      else if (nanecisto > 0) ukazHlaseni(t("zkouska.nanecisto", { castka: koruny(nanecisto) }), "info", false);
     }
   }
 
-  function zpetKeStavbe(): void {
+  /**
+   * Zpátky ke stavbě. `nabidnout`: po zkoušce nanečisto, kterou most obstál, smí hlášení o rozpočtu
+   * nabídnout zlevnění (ne, když se právě provádí z pruhu výsledku).
+   */
+  function zpetKeStavbe(nabidnout = true): void {
     if (rezim !== "zkouska") return;
     zapis("zkouska.zavrena", { hotova: beh?.vysledek != null, prehrano: Math.round(prehravani.cas * 10) / 10 });
     klient?.ukonci();
@@ -3565,7 +3708,7 @@ export function spustUroven(
     zrusZaber();
     delete document.body.dataset.zaber;
     // Co zkouška řekla o kmitání, patří k výsledku: při stavbě háčky nezůstávají.
-    for (const hacek of ["kmitaniNadMez", "kmitaniFrekvence", "kmitaniRytmus", "pokusTvar"]) delete document.body.dataset[hacek];
+    for (const hacek of ["kmitaniNadMez", "kmitaniFrekvence", "kmitaniRytmus", "pokusTvar", "nanecisto"]) delete document.body.dataset[hacek];
     // Kde to povolilo první, zůstane na výkresu vidět i při stavbě, dokud hráč most nezmění.
     posledniPorucha = beh ? mistoPrvniPoruchy(beh) : null;
     // Rada u výsledku zůstane i u značky na výkresu (první porušení, složení), dokud se most nezmění.
@@ -3621,7 +3764,7 @@ export function spustUroven(
     // První úroveň po zkoušce, která neprošla: mostovka chce podepřít a v ruce je levnější prut.
     // Řekne se jednou, dokud hráč žádný prut mimo mostovku nenakreslil.
     const jenMostovka = editor.navrh.pruty.length > 0 && editor.navrh.pruty.every((p) => KATALOG[p.prvek].druh === "mostovka");
-    if (prvekPrepnut !== null && jePrvniUrovenKampane() && !radaOPodepreni && beh?.vysledek?.pruchod === false && beh.vysledekUkazan && !beh.pokus && nastroj === "kresleni" && editor.prvek === prvekPrepnut && jenMostovka) {
+    if (prvekPrepnut !== null && jePrvniUrovenKampane() && !radaOPodepreni && beh?.vysledek?.pruchod === false && !beh.vysledek.nadRozpoctem?.obstal && beh.vysledekUkazan && !beh.pokus && nastroj === "kresleni" && editor.prvek === prvekPrepnut && jenMostovka) {
       radaOPodepreni = true;
       ukazHlaseni(t("vedeni.podepri", { prvek: nazevPrvku(prvekPrepnut) }), "info", false);
     }
@@ -3635,11 +3778,14 @@ export function spustUroven(
     }
     // Po druhém nezdaru v návštěvě se tlačítko Nápověda v paletě zvýrazní (obrys jako u tipu na
     // posun); zmizí, jakmile nápovědu hráč otevře.
-    if (napoveda && !napovedaPouzita && nezdaruVNavsteve >= 2 && beh?.vysledek?.pruchod === false && beh.vysledekUkazan && !beh.host && rekord?.medaile.pruchod !== true) {
+    if (napoveda && !napovedaPouzita && nezdaruVNavsteve >= 2 && beh?.vysledek?.pruchod === false && !beh.vysledek.nadRozpoctem?.obstal && beh.vysledekUkazan && !beh.host && rekord?.medaile.pruchod !== true) {
       prvek('[data-akce="napoveda"]', HTMLElement).dataset.tip = "napoveda";
     }
     // Kdo mezitím prošel, nápovědu k průchodu nepotřebuje: obrys zmizí stejně jako náhled u výsledku.
     if (rekord?.medaile.pruchod === true) delete prvek('[data-akce="napoveda"]', HTMLElement).dataset.tip;
+    // Po zkoušce nanečisto, kterou most obstál: o kolik je nad rozpočtem a tlačítko zlevnění,
+    // pokud zrovna nesvítí jiné hlášení (pruh výsledku ho nabízel taky; teď už vidět není).
+    if (nabidnout && poleHlaseni.textContent === "" && vysledekProZlevneni()) hlasNadRozpoctem();
     obnovMedaile();
     obnovStavbu();
     obnovOsu();
@@ -3672,7 +3818,9 @@ export function spustUroven(
         klient?.ukonci();
         klient = null;
         if (!b.pokus) {
-          nezdaru = vysledek.pruchod ? 0 : nezdaru + 1;
+          // Zkouška nanečisto, kterou most obstál, není průchod ani nezdar stavby: řadu nezdarů nechává.
+          const drzi = drziNanecisto(vysledek);
+          if (!drzi) nezdaru = vysledek.pruchod ? 0 : nezdaru + 1;
           predchoziVysledek = posledniVysledek;
           posledniVysledek = vysledek;
           // Do výzev se počítá jen most, na kterém se nic neporušilo: žádný prut nepovolil,
@@ -3681,7 +3829,7 @@ export function spustUroven(
           const neporuseny = vysledek.neporuseny;
           zkouseneMosty.set(navrhNaText(b.navrh), vysledek.pruchod && !vysledek.rozpad && neporuseny);
           if (vysledek.pruchod && !vysledek.rozpad && neporuseny) nezdaryProZebricek.delete(navrhNaText(b.navrh));
-          else nezdaryProZebricek.set(navrhNaText(b.navrh), vysledek.pruchod && !vysledek.rozpad ? "poruseny" : "neprosel");
+          else nezdaryProZebricek.set(navrhNaText(b.navrh), drzi ? "drahy" : vysledek.pruchod && !vysledek.rozpad ? "poruseny" : "neprosel");
           if (vysledek.pruchod && !vysledek.rozpad && neporuseny) {
             prosleMosty.add(navrhNaText(b.navrh));
             // Do žebříčku jen vlastní most v kampani (cizí most z odkazu až po rozhodnutí hráče).
@@ -3734,12 +3882,13 @@ export function spustUroven(
           b.radaVRade = rada.vRade;
           // Potřetí v návštěvě neprošlo: u výsledku se ukáže první krok nápovědy (skica a princip),
           // jen v úrovni s nápovědou, jen hráči, který ji sám neotevřel, a dokud úroveň neprošel.
-          if (!b.host && !vysledek.pruchod && !vysledek.rozpad) nezdaruVNavsteve += 1;
+          if (!b.host && !vysledek.pruchod && !drzi && !vysledek.rozpad) nezdaruVNavsteve += 1;
           b.nahled =
             napoveda !== null &&
             !havarie &&
             !b.host &&
             !vysledek.pruchod &&
+            !drzi &&
             !vysledek.rozpad &&
             !napovedaPouzita &&
             nezdaruVNavsteve >= NAHLED_PO_NEZDARU &&
@@ -3800,7 +3949,7 @@ export function spustUroven(
       vysledek,
       pokus: b.pokus || b.zlom,
       slozeni: posudekDoDeniku?.slozeni != null,
-      pricinyPohybu: vysledek.pohyb && !vysledek.pruchod ? pricinyPohybu(b.navrh, uroven, vysledek.pohyb, vysledek.lode.narazilo).map((p) => p.kod) : [],
+      pricinyPohybu: vysledek.pohyb && !vysledek.pruchod && !drziNanecisto(vysledek) ? pricinyPohybu(b.navrh, uroven, vysledek.pohyb, vysledek.lode.narazilo).map((p) => p.kod) : [],
       kmitaniNadMezi: vysledek.komfort !== null && vysledek.komfort.trida > uroven.nejhorsiKomfort,
       prvni: porucha ? { druh: porucha.druh, cas: porucha.cas } : null,
     });
@@ -3808,6 +3957,8 @@ export function spustUroven(
     zapis("zkouska.konec", {
       pruchod: vysledek.pruchod,
       pricina: kod,
+      // Zkouška nanečisto: o kolik korun byl most dražší než rozpočet úrovně; null, když se vešel.
+      nadRozpoctem: vysledek.nadRozpoctem?.oKolik ?? null,
       // Most bez klidové polohy: složil se (a proč), nebo na něm jen visel volný prut.
       slozeni: posudekDoDeniku?.slozeni?.duvod ?? (posudekDoDeniku?.volny ? "volny-konec" : null),
       zaber: zaberZapnuty,
@@ -4572,7 +4723,7 @@ export function spustUroven(
    * nezlomilo nebo se most složil (to značí kontrola stability).
    */
   function mistoPrvniPoruchy(b: Beh): ZnackaPoruchy | null {
-    if (!b.vysledek || b.vysledek.pruchod || (b.pokus && !b.zlom) || slozeniBehu(b)) return null;
+    if (!b.vysledek || b.vysledek.pruchod || drziNanecisto(b.vysledek) || (b.pokus && !b.zlom) || slozeniBehu(b)) return null;
     const opreni = b.vysledek.mezera ? null : opreniBehu(b);
     if (opreni && mostovkaZaBrehem(b.navrh, uroven) === null) {
       return { navrh: b.navrh, druh: "opreni", misto: opreni.misto, nadpis: t("opreni.nadpis"), popis: radaKOpreni() };
@@ -4610,6 +4761,9 @@ export function spustUroven(
   function nezdarBehu(b: Beh): Nezdar | null {
     const v = b.vysledek;
     if (!v || v.pruchod) return null;
+    // Most, který nanečisto obstál a je jen dražší než rozpočet: rada k němu není, ale řadu
+    // stejných nezdarů přeruší (stavba, která před tím padala, už drží).
+    if (drziNanecisto(v)) return { druh: "nad-rozpoctem", prvek: null, maRada: false };
     const nezdar = (druh: string, prvek: IdPrvku | null = null): Nezdar => {
       const n: Nezdar = { druh, prvek, maRada: false };
       n.maRada = radaKNezdaru(b, n) !== "";
@@ -4902,7 +5056,7 @@ export function spustUroven(
    */
   function jeRozhodnuto(b: Beh): boolean {
     const vysledek = b.vysledek;
-    if (!vysledek || vysledek.pruchod || vysledek.rozpad || (b.pokus && !b.zlom)) return false;
+    if (!vysledek || vysledek.pruchod || drziNanecisto(vysledek) || vysledek.rozpad || (b.pokus && !b.zlom)) return false;
     if (b.zaber.stav === "pripraven" && b.zaber.domov) return false;
     const kdy = slozeniBehu(b) ? ZABER.okamzikSlozeni : (prvniPorucha(b.udalosti)?.cas ?? null);
     // Průhyb mostovky nad mezí úrovně rozhodl ve chvíli, kdy ji mostovka překročila (měkká lávka
@@ -5239,6 +5393,10 @@ export function spustUroven(
     zapis("vysledek.zobrazen", { pruchod: vysledek.pruchod, sekund: sekundVUrovni() });
     // Medaile se v popisovém poli objeví až s výsledkem, ne už během přehrávání.
     obnovMedaile();
+    // Zkouška nanečisto (most nad rozpočtem): `drzi`, když by jinak prošel. Věty o tom, co se na
+    // mostě stalo, se řídí tím, jestli obstál, ne tím, jestli se počítá.
+    const drzi = drziNanecisto(vysledek);
+    const obstal = vysledek.pruchod || drzi;
     const nadpis = vysledek.rozpad
       ? "vysledek.rozpad"
       : vysledek.brnknuti
@@ -5249,10 +5407,12 @@ export function spustUroven(
             ? "vysledek.zlom"
             : vysledek.pruchod
               ? "vysledek.obstal"
-              : "vysledek.neobstal";
+              : drzi
+                ? "vysledek.nanecisto"
+                : "vysledek.neobstal";
     udaj("vysledek-nadpis").textContent = t(nadpis);
     const jePokus = vysledek.brnknuti !== null || vysledek.budic !== null || vysledek.zlom !== null;
-    panelVysledku.dataset.stav = vysledek.rozpad ? "rozpad" : jePokus ? "brnknuti" : vysledek.pruchod ? "obstal" : "neobstal";
+    panelVysledku.dataset.stav = vysledek.rozpad ? "rozpad" : jePokus ? "brnknuti" : vysledek.pruchod ? "obstal" : drzi ? "nanecisto" : "neobstal";
     udaj("vysledek-medaile").hidden = jePokus;
     // Pokus se s minulou zkouškou neporovnává: neměří totéž.
     const minule = jePokus ? null : predchoziVysledek;
@@ -5351,7 +5511,7 @@ export function spustUroven(
       const maPisty = b.navrh.pruty.some((p) => KATALOG[p.prvek].druh === "pist");
       const predPohybem = vety.length;
       let pohybPoPoruseni = false;
-      if (pohyb && !vysledek.pruchod) {
+      if (pohyb && !obstal) {
         // Příčina o krok před tím, co zkouška viděla: křídlo bez pístu, most bez zámku, malý
         // zdvih, píst, který křídlo neudržel, konce zámku, které se minuly.
         const priciny = pricinyPohybu(b.navrh, uroven, pohyb, vysledek.lode.narazilo);
@@ -5364,7 +5524,7 @@ export function spustUroven(
         vety.push(t("vysledek.shrnuti.pistNaMezi"));
       }
       // Proč se most nezvedl nebo nezamkl, je příčina; náraz lodi bývá až její následek.
-      if (!vysledek.pruchod && vety.length > predPohybem && !pohybPoPoruseni) pricinaPohybu = vety[predPohybem]!;
+      if (!obstal && vety.length > predPohybem && !pohybPoPoruseni) pricinaPohybu = vety[predPohybem]!;
     }
     // Kdo spadl proto, že na trase kus mostovky chybí, se to má dozvědět: jinak výsledek
     // hlásí pád a žádné porušení.
@@ -5386,7 +5546,7 @@ export function spustUroven(
     if (vysledek.bezRovnovahy && !vysledek.zlom) {
       const posudek = posudekBehu(b) ?? BEZ_NALEZU;
       const brzy = prvniPoruseni(b);
-      if (posudek.slozeni && !vysledek.pruchod) vety.push(vetaOSlozeni(posudek.slozeni));
+      if (posudek.slozeni && !obstal) vety.push(vetaOSlozeni(posudek.slozeni));
       // Most, který se propadl jen kousek a zůstal ležet na terénu: lidé přešli, ale o zem se
       // most opírat nesmí.
       else if (vysledek.opreno) {
@@ -5396,7 +5556,7 @@ export function spustUroven(
         const prutZaBrehem = zaBrehem ? b.navrh.pruty.findIndex((p) => p.id === zaBrehem.prut) : -1;
         if (prutZaBrehem >= 0) {
           vety.push(t("vysledek.opreno.zaBrehem", { prut: prutZaBrehem + 1 }));
-          if (b.oznaceny === null && !vysledek.pruchod) b.oznaceny = prutZaBrehem;
+          if (b.oznaceny === null && !obstal) b.oznaceny = prutZaBrehem;
         }
         // Mostovka položená po zemi mimo trasu: mezeru na trase už výsledek řekl a věta o mostě,
         // který se „propadl“, by k ní neseděla.
@@ -5409,11 +5569,11 @@ export function spustUroven(
       // Volný prut je poznámka i u mostu, který prošel: rozkýval se a zbytečně stojí peníze.
       else if (posudek.volny) vety.push(t("volny.veta", { prut: posudek.volny.prut + 1 }));
       // „Neunesl ani vlastní váhu“ platí jen o mostě, kterému něco povolilo hned na začátku.
-      else if (!vysledek.pruchod && brzy && brzy.cas <= BRZKA_PORUCHA) vety.push(t("vysledek.bezRovnovahy"));
+      else if (!obstal && brzy && brzy.cas <= BRZKA_PORUCHA) vety.push(t("vysledek.bezRovnovahy"));
     }
     // Most, který prošel, ale některý prut na něm překročil únosnost a trvale se přetvořil
     // (plastický kloub, protažený prut): rozpočtovou medaili ani výzvy nedostane a má vědět proč.
-    if (vysledek.pruchod && !jePokus && !vysledek.neporuseny && vysledek.poruseni === 0 && vysledek.nejvetsiVyuziti > 1) {
+    if (obstal && !jePokus && !vysledek.neporuseny && vysledek.poruseni === 0 && vysledek.nejvetsiVyuziti > 1) {
       let nejvic = 0;
       vysledek.obalka.forEach((o, i) => {
         if (o.vyuziti > (vysledek.obalka[nejvic]?.vyuziti ?? 0)) nejvic = i;
@@ -5435,7 +5595,7 @@ export function spustUroven(
     }
     // Most s lany, který už před zkouškou visel hluboko pod výkresem, má nedopnuté napínáky.
     const maLana = b.navrh.pruty.some((p) => KATALOG[p.prvek].druh === "lano");
-    if (!vysledek.pruchod && !jePokus && maLana && (vysledek.pruvesVKlidu ?? 0) > 0.1) {
+    if (!obstal && !jePokus && maLana && (vysledek.pruvesVKlidu ?? 0) > 0.1) {
       const visela = cislo(1000 * (vysledek.pruvesVKlidu ?? 0), 0);
       vety.push(b.dopnutoMarne === null ? t("vysledek.nedopnuto", { mm: visela }) : `${t("vysledek.dopnutoMarne", { mm: visela })} ${b.dopnutoMarne}`);
     }
@@ -5474,6 +5634,10 @@ export function spustUroven(
     const rozhodl = kmitani?.rozhodla.rytmus;
     document.body.dataset.kmitaniFrekvence = kmitani ? kmitani.nejvic.frekvence.toFixed(2) : "";
     document.body.dataset.kmitaniRytmus = rozhodl ? `${rozhodl.druh};${rozhodl.nasobek};${rozhodl.rytmus}` : "";
+    // Zkouška nanečisto: most je dražší než rozpočet úrovně a nepočítá se, ať dopadl jakkoli.
+    const vetaNanecisto =
+      vysledek.nadRozpoctem && uroven.rozpocet !== null && !jePokus ? t("vysledek.shrnuti.nanecisto", { cena: koruny(vysledek.cena), rozpocet: koruny(uroven.rozpocet) }) : null;
+    if (vetaNanecisto) vety.push(vetaNanecisto);
     // Cizí most z odkazu: výsledek je pro informaci, hráči se nic nezapsalo.
     if (b.host && !jePokus) vety.push(t("sdileni.vysledek.host.dlouze"));
     textSPojmy(udaj("vysledek-shrnuti"), vety.filter((v) => v !== "").join(" "));
@@ -5685,20 +5849,20 @@ export function spustUroven(
     // Záznam porušení: co selhalo jako první a proč, s možností přehrát si to zpomaleně.
     const prvni = prvniPoruseni(b);
     // U mostu, který se složil vlastní vahou, je první porušení až následek: věta by vedla jinam.
-    const slozilSe = vysledek.bezRovnovahy && !vysledek.pruchod && slozeniBehu(b) !== null;
+    const slozilSe = vysledek.bezRovnovahy && !obstal && slozeniBehu(b) !== null;
     // Totéž u mostu, který si lehl na zem: že potom sjel z podpory, je následek, a věta „jako
     // první sjel konec mostu“ by pod verdiktem o opření tvrdila jinou příčinu (nález recenze M19).
-    const sjelPoOpreni = vysledek.opreno && !vysledek.pruchod && prvni?.druh === "sjeti";
+    const sjelPoOpreni = vysledek.opreno && !obstal && prvni?.druh === "sjeti";
     const ukazatPrvni = prvni !== null && !slozilSe && !sjelPoOpreni;
     const polePrvniho = udaj("vysledek-prvni");
     polePrvniho.hidden = !ukazatPrvni;
     // K větě s čísly patří rada, co s tím (ne u mostu, který přesto obstál, a u lana přetrženého napínákem).
-    const sRadou = prvni?.druh === "poruseni" && !vysledek.pruchod && !pretrzenoNapinakem(b, prvni);
+    const sRadou = prvni?.druh === "poruseni" && !obstal && !pretrzenoNapinakem(b, prvni);
     // Most s nedopnutými lany visel pod výkresem už před zkouškou: příčina je dopnutí, ne slabý
     // pylon nebo chybějící kotevní lano. Rada o kotevním laně by hráče poslala stavět zbytečnosti;
     // vrátí se, až dopnutí nepomůže (`dopnutoMarne`). Komise neradí ani tady.
     const radaPrvnimu = !sRadou || !prvni || prvni.druh !== "poruseni" ? "" : chybiDopnuti(b) ? (havarie ? "" : t("rada.prvni.nedopnuto")) : radaKPoruseni(prvni.zpusob, b.navrh, prvni.prut);
-    const radaKPrvnimu = prvni?.druh === "sjeti" && !vysledek.pruchod && !vysledek.opreno ? [t("vysledek.sjeti.proc"), radaKSjeti()].join(" ").trim() : radaPrvnimu;
+    const radaKPrvnimu = prvni?.druh === "sjeti" && !obstal && !vysledek.opreno ? [t("vysledek.sjeti.proc"), radaKSjeti()].join(" ").trim() : radaPrvnimu;
     textSPojmy(polePrvniho, prvni && ukazatPrvni ? `${vetaOPoruseni(b, prvni)} ${radaKPrvnimu}`.trim() : "");
     // Zpomaleně jde přehrát všechno, na co záběr umí zamířit (i náraz lodi a pád); pokusy záběr nemají.
     const jeCoPrehrat = slozilSe || prvniPorucha(b.udalosti) !== null;
@@ -5743,14 +5907,27 @@ export function spustUroven(
     let pricina: string | null = null;
     const slozeniPruhu = vysledek.bezRovnovahy ? slozeniBehu(b) : null;
     b.oznacenyStycnik = null;
-    if (slozeniPruhu && !vysledek.pruchod) {
+    /** Co pruh nabídne mostu, který nanečisto obstál: výměnu mostovky mimo cestu, nebo zlevnění podle zkoušky. */
+    const uspora = drzi && !jePokus ? nabidkaUspory(b.navrh, vysledek) : null;
+    if (drzi && !jePokus && vysledek.nadRozpoctem) {
+      // Most drží, jen je drahý: jedna věta s částkou. Když zkouška žádnému prutu nenaměřila dost
+      // rezervy na levnější prvek, řekne, co zbývá. Ne u mostu, který se zvedá (tam se výměna
+      // nenabízí vůbec), a ne u mostu, na kterém se něco porušilo (rezervu nemá kde brát; proč
+      // nemá medaili, říkají podrobnosti).
+      const nejde = uspora === null && havarie === null && !uroven.pohyb && vysledek.neporuseny;
+      const castka = koruny(vysledek.nadRozpoctem.oKolik);
+      // Most, na kterém něco povolilo a provoz přesto přešel, „nedrží“: pruh řekne obojí.
+      pricina = vysledek.neporuseny
+        ? [t("vysledek.kratce.nanecisto", { castka }), nejde ? t("vysledek.kratce.nanecisto.nejde") : ""].filter((v) => v !== "").join(" ")
+        : t("vysledek.kratce.nanecisto.poruseny", { castka });
+    } else if (slozeniPruhu && !obstal) {
       // Co se stalo a co s tím; styčník, o kterém je řeč, má na výkresu kroužek.
       pricina = [t("vysledek.kratce.slozeni", { duvod: kratceOSlozeni(slozeniPruhu) }), radaPodPruhem ? "" : kratkaRadaKSlozeni(slozeniPruhu, b.navrh)].filter((v) => v !== "").join(" ");
       b.oznacenyStycnik = slozeniPruhu.stycnik;
-    } else if (!vysledek.pruchod && !jePokus && !vysledek.rozpad) {
+    } else if (!obstal && !jePokus && !vysledek.rozpad) {
       const narazLodi = b.udalosti.find((u) => u.druh === "lod" && u.stav === "narazila");
       const vetaLodi = narazLodi && narazLodi.druh === "lod" ? t("zaber.lod", { prut: (narazLodi.prut ?? 0) + 1 }) : null;
-      const dalsi = vety.slice(1).find((v) => v !== vetaNarazuLodi);
+      const dalsi = vety.slice(1).find((v) => v !== vetaNarazuLodi && v !== vetaNanecisto);
       // Most, který se porušil, ale stál dál a všichni přešli, neprošel až na kmitání pod lidmi.
       const rozhodloKmitani = pricinaKmitanim !== null && vysledek.spadlo === 0 && vysledek.prejelo === vysledek.ucastniku && (vysledek.komfort?.prekroceno ?? null) !== null;
       // Průhyb mostovky nad mezí úrovně, pokud se most neporušil ještě dřív.
@@ -5842,8 +6019,13 @@ export function spustUroven(
         ? vysledek.spadlo === vysledek.ucastniku
           ? t("vysledek.kratce.spadli", { pocet: vysledek.ucastniku })
           : t("vysledek.kratce.cast", { prejelo: vysledek.prejelo, pocet: vysledek.ucastniku, spadlo: vysledek.spadlo })
-        : (vety[0] ?? "");
-    const vetaVPruhu = [uvodPruhu, pricina, dovetekPruhu].filter((cast) => cast !== null && cast !== "").join(" ");
+        : // Most, který nanečisto obstál bez porušení: že všichni přešli, říká věta „Most drží…“ sama.
+          drzi && !jePokus && vysledek.neporuseny
+          ? ""
+          : (vety[0] ?? "");
+    // Most, který neobstál a je i nad rozpočtem: běžná věta o příčině a krátký dovětek s částkou.
+    const dovetekRozpoctu = !obstal && !jePokus && !vysledek.rozpad && vysledek.nadRozpoctem ? t("vysledek.kratce.nadRozpoctem", { castka: koruny(vysledek.nadRozpoctem.oKolik) }) : null;
+    const vetaVPruhu = [uvodPruhu, pricina, dovetekRozpoctu, dovetekPruhu].filter((cast) => cast !== null && cast !== "").join(" ");
     udaj("vysledek-veta").textContent = vetaVPruhu;
     // Pruh má na větu dva řádky; co se nevejde, je celé v bublině i v podrobnostech.
     udaj("vysledek-veta").title = vetaVPruhu;
@@ -5855,12 +6037,28 @@ export function spustUroven(
         ? t("medaile.rozpocet.cil", { castka: koruny(uroven.inzenyrskyRozpocet) })
         : null;
     if (!pruhMedaili.hidden) vypisMedailePruhu(pruhMedaili, uroven, vysledek.medaile, rekord?.medaile, cilRozpoctu);
-    // Hlavní tlačítko: po výhře Další úroveň, po prohře Upravit most (i v úrovni, která už je projitá).
+    // Hlavní tlačítko: po výhře Další úroveň, po prohře Upravit most (i v úrovni, která už je projitá),
+    // po zkoušce nanečisto, kterou most obstál, Zlevnit (když je co).
     const hlavniJeDalsi = !odkaz.hidden && (vysledek.pruchod || jePokus);
     odkaz.classList.toggle("tlacitko--hlavni", hlavniJeDalsi);
-    prvek('[data-akce="upravit"]', HTMLElement).classList.toggle("tlacitko--hlavni", !hlavniJeDalsi && !jePokus);
+    const tlacitkoUspory = prvek('[data-akce="zlevnit"]', HTMLElement);
+    tlacitkoUspory.hidden = uspora === null;
+    if (uspora) {
+      // Stejné tlačítko jako v hlášení při stavbě: výměna mostovky jmenuje prvek, zlevnění ne.
+      const akce = akceUspory(uspora, "vysledek");
+      tlacitkoUspory.textContent = akce.text;
+      tlacitkoUspory.title = akce.popis ?? "";
+      tlacitkoUspory.dataset.druh = uspora.druh;
+      if (!b.nabidkaZapsana) {
+        b.nabidkaZapsana = true;
+        zapisNabidku(uspora, "vysledek");
+      }
+    }
+    tlacitkoUspory.classList.toggle("tlacitko--hlavni", uspora !== null && !hlavniJeDalsi);
+    prvek('[data-akce="upravit"]', HTMLElement).classList.toggle("tlacitko--hlavni", !hlavniJeDalsi && !jePokus && uspora === null);
     const razitko = udaj("verdikt");
-    const sVerdiktem = !jePokus && !vysledek.rozpad;
+    // Zkouška nanečisto, kterou most obstál, razítko nemá: schválený není a zamítnout není co.
+    const sVerdiktem = !jePokus && !vysledek.rozpad && !drzi;
     razitko.dataset.stav = vysledek.pruchod ? "obstal" : "neobstal";
     razitko.replaceChildren(t(vysledek.pruchod ? "verdikt.schvaleno" : "verdikt.zamitnuto"));
     const podpis = document.createElement("small");
@@ -6564,6 +6762,8 @@ export function spustUroven(
     canvas.focus();
     const prekazka = prekazkyZkousky(editor.navrh, uroven)[0];
     if (prekazka) hlasPrekazku(prekazka.druh, "import");
+    // Most dražší než rozpočet zkoušet jde (nanečisto); hlášení řekne o kolik a co nabízí.
+    else if (jeNadRozpoctem(editor.navrh)) hlasNadRozpoctem("import");
   }
 
   function textDiagnostiky(): string {
@@ -7031,7 +7231,14 @@ export function spustUroven(
   oknoZadani.addEventListener("close", () => {
     zapis("zadani.zavreno", { sekund: Math.round((Date.now() - zadaniOtevrenoV) / 1000), ukazka: udaj("ukazka").dataset.stav ?? "zadna" });
   });
-  priKliknuti("upravit", zpetKeStavbe);
+  priKliknuti("upravit", () => zpetKeStavbe());
+  // Úspora z pruhu výsledku: zpátky ke stavbě a hned provést to, co tlačítko nabízelo.
+  priKliknuti("zlevnit", () => {
+    const nabidka = beh?.vysledek ? nabidkaUspory(beh.navrh, beh.vysledek) : null;
+    zpetKeStavbe(false);
+    if (nabidka?.druh === "mostovka") vymenMostovku("vysledek");
+    else if (nabidka?.druh === "zlevneni") zlevniMost("vysledek");
+  });
   const tlacitkoZaberu = prvek('[data-akce="zaber"]', HTMLButtonElement);
   /** Vypínač záběru říká svůj stav slovy: „Zpomalit pád“ znělo jako akce, ne jako volba. */
   tlacitkoZvetseni.addEventListener("click", () => {

@@ -29,6 +29,7 @@ describe("kód příčiny neúspěchu zkoušky", () => {
   const zaklad: PodkladyPriciny = {
     vysledek: {
       pruchod: false,
+      nadRozpoctem: null,
       rozpad: false,
       mezera: false,
       spadlo: 0,
@@ -82,6 +83,21 @@ describe("kód příčiny neúspěchu zkoušky", () => {
     expect(kodPriciny(s({}, { prejelo: 1 }))).toBe("neprejel");
     expect(kodPriciny(s({}, { rozpad: true }))).toBe("rozpad");
     expect(kodPriciny(s({}))).toBeNull();
+  });
+
+  it("most nad rozpočtem: vlastní kód, jen když by jinak obstál; jinak platí běžná příčina", () => {
+    // Zkouška nanečisto, kterou most obstál: nic se na něm nestalo, jen je dražší než rozpočet.
+    expect(kodPriciny(s({}, { nadRozpoctem: { oKolik: 2100, obstal: true } }))).toBe("nad-rozpoctem");
+    // Ani stopa po porušení, které most ustál, na tom nic nemění (stejně jako u mostu, který prošel).
+    expect(kodPriciny(s({ prvni: { druh: "poruseni", cas: 3 } }, { nadRozpoctem: { oKolik: 1, obstal: true } }))).toBe("nad-rozpoctem");
+    // Most nad rozpočtem, který neobstál ani fyzikálně: příčina je ta fyzikální.
+    const drahy = { oKolik: 2100, obstal: false };
+    expect(kodPriciny(s({ prvni: { druh: "poruseni", cas: 3 } }, { nadRozpoctem: drahy, spadlo: 2, prejelo: 1 }))).toBe("poruseni");
+    expect(kodPriciny(s({ slozeni: true }, { nadRozpoctem: drahy, bezRovnovahy: true, spadlo: 3, prejelo: 0 }))).toBe("slozeni");
+    expect(kodPriciny(s({}, { nadRozpoctem: drahy, mezera: true }))).toBe("mezera");
+    // Pokus rozpočet nehodnotí, most v rozpočtu, který prošel, příčinu nemá.
+    expect(kodPriciny(s({ pokus: true }, { nadRozpoctem: { oKolik: 5, obstal: true } }))).toBeNull();
+    expect(kodPriciny(s({}, { pruchod: true }))).toBeNull();
   });
 });
 
