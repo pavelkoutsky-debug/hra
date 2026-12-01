@@ -515,6 +515,32 @@ describe("mezera u břehu: Dotáhnout k břehu (1-02)", () => {
     await kontext.close();
   }, 300_000);
 
+  it("okno 1000 × 700: pruh výsledku s tlačítkem navíc nepřetéká a nezakryje most", async () => {
+    const { kontext, s } = await novaStranka({ viewport: { width: 1000, height: 700 } });
+    await otevri(s, "1-02");
+    await nactiMost(s, bezKonce);
+    await s.locator('#obrazovka-uroven [data-akce="zkouska"]').click();
+    await s.locator(DOTAHNOUT).waitFor({ state: "visible" });
+    await nepretika(s);
+    await s.locator('body[data-zkouska="hotovo"], body[data-zkouska="chyba"]').waitFor({ timeout: 150_000 });
+    await naKonec(s);
+    expect(await s.locator(V_PRUHU).isVisible()).toBe(true);
+    await nepretika(s);
+    // Všechna tlačítka pruhu jsou celá v okně a pruh nezabere víc než polovinu výkresu.
+    const tlacitka = await s.locator(".vysledek__pruh .vysledek__tlacitka > :not([hidden])").evaluateAll((prvky) =>
+      prvky.map((prvek) => {
+        const o = prvek.getBoundingClientRect();
+        return o.width === 0 || (o.left >= 0 && o.right <= window.innerWidth);
+      }),
+    );
+    expect(tlacitka.every(Boolean)).toBe(true);
+    const pruh = (await s.locator(".vysledek").boundingBox())!;
+    const platno = (await s.locator(PLATNO).boundingBox())!;
+    expect(pruh.height).toBeLessThan(platno.height / 2);
+    await s.screenshot({ path: `${SLOZKA}/stavba-1000-mezera-vysledek.png` });
+    await kontext.close();
+  }, 240_000);
+
   it("telefon: tlačítko v pruhu výsledku je v okně a mostovku dotáhne", async () => {
     const { kontext, s } = await telefon();
     await otevri(s, "1-02");
