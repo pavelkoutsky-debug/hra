@@ -7,7 +7,7 @@ import { VERZE_DENIKU, type DavkaDeniku, type HlavickaDeniku, type UdalostDeniku
 import { VERZE_FYZIKY } from "../src/jadro/verze";
 import { NEJVIC_DAVEK_NAJEDNOU, prijmiDenik, prijmiVazbu, type ProstrediServeru } from "../src/server/obsluha";
 import { overovacKampane } from "../src/server/overeni";
-import { CO_HRA_UMI, VYSVETLIVKY_PODKLADU } from "../src/server/coHraUmi";
+import { CO_HRA_UMI, ROZHODNUTI_ZADAVATELE, VYSVETLIVKY_PODKLADU } from "../src/server/coHraUmi";
 import { DNI_ZPET_PRO_ANALYTIKA, jePlatnyDen, NEJDELSI_SHRNUTI, NEJVIC_NAVRHU, NEJVIC_VAZEB_V_PODKLADECH, nactiRozbor, type PodkladyRozboru, type RozborDne } from "../src/server/rozbor";
 import { SkladVPameti } from "../src/server/sklad";
 import { spravujVse } from "../src/server/sprava";
@@ -100,6 +100,13 @@ describe("podklady denního rozboru", () => {
     for (const veta of CO_HRA_UMI) {
       expect(veta.trim()).toBe(veta);
       expect(veta.length, veta).toBeGreaterThan(40);
+      expect(veta.length, veta).toBeLessThanOrEqual(400);
+    }
+    // Rozhodnutí zadavatele o dřívějších návrzích: krátký seznam vět s datem.
+    expect(podklady.rozhodnuti).toEqual([...ROZHODNUTI_ZADAVATELE]);
+    expect(ROZHODNUTI_ZADAVATELE.length).toBeLessThanOrEqual(12);
+    for (const veta of ROZHODNUTI_ZADAVATELE) {
+      expect(veta, veta).toMatch(/^\d{1,2}\. \d{1,2}\. \d{4}: /);
       expect(veta.length, veta).toBeLessThanOrEqual(400);
     }
     // Vysvětlivky čísel: mluví jen o polích, která podklady opravdu mají (pole přejmenované

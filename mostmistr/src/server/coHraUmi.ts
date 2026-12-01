@@ -30,6 +30,21 @@ export const CO_HRA_UMI: readonly string[] = [
 ];
 
 /**
+ * Co zadavatel rozhodl o návrzích z rozborů (`co=podklady`, pole `rozhodnuti`): co se dělat
+ * nebude nebo se odkládá, a proč. Úloha repozitář nevidí a z `predchozi` zná jen názvy svých
+ * návrhů, takže by tytéž věci navrhovala znovu každý den. **Drž ho aktuální:** když zadavatel
+ * návrh z rozboru odmítne nebo odloží, patří sem jednou větou s datem; když se k němu vrátí,
+ * věta zmizí (`test/rozbor.test.ts` hlídá délku).
+ */
+export const ROZHODNUTI_ZADAVATELE: readonly string[] = [
+  "1. 12. 2026: Nový hráč nepůjde při první návštěvě rovnou do 1-01; přehled zůstává první obrazovkou (rozhodnuto už 27. 11.). Podíl hráčů bez úrovně se má dál měřit.",
+  "1. 12. 2026: Úrovně 5-04 a 8-02 se nezmírňují. Mosty z nápovědy mají na kmitání rezervu 26 % a 18 % (změřeno), úrovně rozbité nejsou; dlouhá cesta v nich je námět na lepší zpětnou vazbu, ne na změnu zadání.",
+  "1. 12. 2026: Odloženo bez termínu: srovnání kmitání s minulým pokusem a rada, která se při opakování mění; nabídka pokračovat do další kapitoly po nezdarech ve zkoušce kapitoly; rada pro zvedací mosty (náraz lodi, překlopené křídlo).",
+  "1. 12. 2026: Do verze 0.27.0 je naplánováno: úpravy pro telefon podle čísel o marných pokusech o kreslení, věta s čísly o silách na pilíři ve 4-04 a 4-05 (bez šipek a bez nové ukázky), hodnocení hvězdičkami po průchodu 1-05.",
+  "1. 12. 2026: Přání hráčů mimo nejbližší verze: větší mosty s volbou řešení a dvojité základy pilířů (námět na nový obsah), veřejný repozitář se zdrojovým kódem (rozhoduje zadavatel).",
+];
+
+/**
  * Co která čísla v podkladech znamenají (`co=podklady`, pole `vysvetlivky`). Zadání úlohy je
  * uložené mimo repozitář a mění se ručně; nové pole souhrnu proto dostane vysvětlivku tady
  * a úloha se o něm dozví sama. Klíč je cesta k poli, hodnota jedna až tři věty.
@@ -37,6 +52,8 @@ export const CO_HRA_UMI: readonly string[] = [
 export const VYSVETLIVKY_PODKLADU: Readonly<Record<string, string>> = {
   hraUmi:
     "Co hra už umí. Nic z toho nenavrhuj jako novinku; když čísla ukazují, že to nezabírá, navrhni, jak to udělat viditelnější nebo lepší.",
+  rozhodnuti:
+    "Co zadavatel rozhodl o dřívějších návrzích: co se dělat nebude, co se odkládá a co je naplánováno. Tyhle věci nenavrhuj znovu. Když čísla ukazují, že se situace od rozhodnutí výrazně změnila, řekni to jednou větou v textu i s čísly.",
   "souhrn.bezUrovne":
     "Hráči, kteří neotevřeli žádnou úroveň kampaně. jenPrehled: viděli jen přehled; piskoviste, komise, list, zkusebna, soukromi, vazba: kam šli místo toho (můžou se překrývat); celaKampan: rozbalili celou kampaň; bezObrazovky: stránka se nedonačetla. sAkci a bezAkce: jestli na stránce něco udělali (bezAkce bývá robot nebo okamžitý odchod; zbytek je neznámý). Od verze 0.26.0: klikZamcena klikli na zamčenou úroveň, klikJinde klikli mimo tlačítka a odkazy, sekundNaPrehledu je medián času na přehledu, vAplikaci přišli ve vestavěném prohlížeči jiné aplikace.",
   "souhrn.vypnuli":
