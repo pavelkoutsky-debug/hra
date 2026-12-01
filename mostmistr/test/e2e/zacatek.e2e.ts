@@ -433,8 +433,9 @@ describe("zvýrazněná zkouška v první úrovni", () => {
     // Krátce: částka a tlačítko, nic o tom, že zkouška nejde.
     const hlaseni = s.locator('[data-udaj="hlaseni"]');
     const vymenit = hlaseni.locator('[data-akce="vymenit-mostovku"]');
-    expect((await hlaseni.innerText()).replace(/[\u202f\u00a0]/g, " ")).toBe("O 3 284 Kč nad rozpočtem. Vyměnit za „Lehký trám“");
-    expect(await vymenit.innerText()).toBe("Vyměnit za „Lehký trám“");
+    // Tlačítko říká i úsporu (bublinu s vysvětlením má jen myš).
+    expect((await hlaseni.innerText()).replace(/[\u202f\u00a0]/g, " ")).toMatch(/^O 3 284 Kč nad rozpočtem\. Vyměnit za „Lehký trám“ \(−[\d ]+ Kč\)$/);
+    expect((await vymenit.innerText()).replace(/[\u202f\u00a0]/g, " ")).toMatch(/^Vyměnit za „Lehký trám“ \(−[\d ]+ Kč\)$/);
     // Výměna: jeden krok, most se vejde do rozpočtu a hlášení řekne novou cenu.
     await vymenit.click();
     await expect.poll(() => s.locator(".rozpocet").getAttribute("data-stav")).not.toBe("nad");

@@ -176,6 +176,51 @@ describe("věty výsledku v 1-01 říkají, co udělat, a označí místo", () =
     await s.close();
   }, 200_000);
 
+  it("1-03: pohled, který posunuly podrobnosti výsledku, se s jejich zavřením i s návratem ke stavbě vrátí", async () => {
+    // Nález hraní M20: jen mostovka přes 16 m, podrobnosti posunuly výkres o čtyři metry
+    // k označenému styčníku a posun zůstal i při stavbě (značka poruchy pak ležela pod popisovým polem).
+    const { s, chyby } = await novaStranka();
+    await otevri(s, "uroven=1-03");
+    const k = new Kreslic("1-03");
+    for (const x of [0, 4, 8, 12]) k.prut(M, [x, 0], [x + 4, 0]);
+    await nactiMostImportem(s, navrhNaText(k.navrh()));
+    const kamera = (): Promise<string | null> => s.locator(PLATNO).getAttribute("data-kamera");
+    expect(await zkus(s)).toBe("MOST NEOBSTÁL");
+    const pred = await kamera();
+    // Podrobnosti zakryjí horní půlku výkresu: pohled se posune, ať je označený styčník vidět pod nimi.
+    await akce(s, "vysledek-sbalit").click();
+    const posunuty = await kamera();
+    expect(posunuty).not.toBe(pred);
+    const panel = (await s.locator(".vysledek").boundingBox())!;
+    expect(await naStrance(s, (await telo(s, "oznaceny-misto"))!)).toBeGreaterThan(panel.y + panel.height);
+    await s.screenshot({ path: `${SLOZKA}/verdikt-podrobnosti-posun.png` });
+    // Zavřené podrobnosti: pohled je zpátky.
+    await akce(s, "vysledek-sbalit").click();
+    expect(await kamera()).toBe(pred);
+    // Znovu otevřené a rovnou „Upravit most“: při stavbě je výkres tam, kde byl před zkouškou.
+    await akce(s, "vysledek-sbalit").click();
+    expect(await kamera()).toBe(posunuty);
+    await akce(s, "upravit").click();
+    expect(await telo(s, "rezim")).toBe("stavba");
+    expect(await kamera()).toBe(pred);
+    await s.screenshot({ path: `${SLOZKA}/verdikt-podrobnosti-po-navratu.png` });
+    // Pohled, který si hráč mezitím změnil sám (kolečkem), hra nevrací.
+    expect(await zkus(s)).toBe("MOST NEOBSTÁL");
+    await akce(s, "vysledek-sbalit").click();
+    expect(await kamera()).toBe(posunuty);
+    const platno = (await s.locator(PLATNO).boundingBox())!;
+    await s.mouse.move(platno.x + platno.width / 2, platno.y + platno.height * 0.8);
+    await s.mouse.wheel(0, -300);
+    await expect.poll(kamera).not.toBe(posunuty);
+    const hracuv = await kamera();
+    await akce(s, "vysledek-sbalit").click();
+    expect(await kamera()).toBe(hracuv);
+    await akce(s, "upravit").click();
+    expect(await kamera()).toBe(hracuv);
+    expect(chyby).toEqual([]);
+    await s.close();
+  }, 300_000);
+
   it("„střecha“ nad mostovkou bez svislice: rada řekne spojit styčník s tím, co nad ním stojí", async () => {
     // Nález recenze hraním M19: nováček postavil trojúhelník z břehu na břeh, střed mostovky
     // k němu nepřipojil a hra mu dál radila „zavěs ho do trojúhelníku“, který už měl.

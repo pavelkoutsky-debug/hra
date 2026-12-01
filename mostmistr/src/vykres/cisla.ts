@@ -45,8 +45,19 @@ function prekryva(a: Obdelnik, b: Obdelnik): boolean {
   return Math.abs(a.x - b.x) * 2 < a.sirka + b.sirka + 4 && Math.abs(a.y - b.y) < VYSKA + 2;
 }
 
-/** Nakreslí čísla využití. Kontext musí mít jako jednotku CSS pixel. */
-export function nakresliCislaVyuziti(ctx: CanvasRenderingContext2D, polozky: readonly CisloVyuziti[]): void {
+/** Místo, které popisek na plátně zabral: střed, šířka a výška v pixelech. */
+export interface MistoPopisku {
+  x: number;
+  y: number;
+  sirka: number;
+  vyska: number;
+}
+
+/**
+ * Nakreslí čísla využití. Kontext musí mít jako jednotku CSS pixel. Vrací místa, která popisky
+ * zabraly: cenovky nejdražších prutů se jim vyhnou (`nakresliCenovky`).
+ */
+export function nakresliCislaVyuziti(ctx: CanvasRenderingContext2D, polozky: readonly CisloVyuziti[]): MistoPopisku[] {
   const serazene = polozky
     .map((p) => ({ ...p, vyuziti: Math.abs(p.vyuziti), vaha: Math.abs(p.vaha ?? p.vyuziti) }))
     .filter((p) => Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y) >= NEJKRATSI_PRUT)
@@ -82,4 +93,5 @@ export function nakresliCislaVyuziti(ctx: CanvasRenderingContext2D, polozky: rea
     ctx.fillText(text, misto.x, misto.y + 0.5);
   }
   ctx.restore();
+  return obsazeno.map((o) => ({ ...o, vyska: VYSKA }));
 }
