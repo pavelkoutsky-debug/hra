@@ -16,6 +16,8 @@ export interface PosluchacOvladani {
    * (posun vybraných styčníků); jinak šipka posune pohled.
    */
   sipka?(dx: number, dy: number): boolean;
+  /** Začalo gesto dvěma prsty (posun a zvětšení výkresu). Jen pro záznam hraní; nic neřídí. */
+  gesto?(): void;
 }
 
 export interface PosluchacLevehoTlacitka {
@@ -137,6 +139,7 @@ export function pripojOvladani(canvas: HTMLCanvasElement, posluchac: PosluchacOv
       const par = parPrstu(a, b);
       if (par) gesto = { a, b, ...par };
       posluchac.kurzor(null);
+      posluchac.gesto?.();
       return;
     }
     if (dotyky.size !== 1 || poGestu || leve !== null || tazeni) return;

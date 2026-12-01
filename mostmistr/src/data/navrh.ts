@@ -187,40 +187,47 @@ export function navrhZTextu(zapis: string): NavrhMostu {
   return nactiNavrh(data);
 }
 
-export type DruhProblemu =
-  | "jina-uroven"
-  | "stycnik-mimo-vyrez"
-  | "stycnik-v-zakazane-zone"
-  | "stycniky-na-stejnem-miste"
-  | "prut-dvakrat"
-  | "prut-kratky"
-  | "prut-dlouhy"
-  | "prvek-nepovoleny"
-  | "prvek-neni-hotovy"
-  | "svar-nepovoleny"
-  | "pilir-mimo-zaklad"
-  | "pilir-sikmy"
-  | "zaklad-jen-pilir"
-  | "pilir-pahyl"
-  | "kotva-jen-tlumic"
-  | "kotva-jen-lano"
-  | "stycnik-v-terenu"
-  | "prut-v-zakazane-zone"
-  | "zavazi-nepovolene"
-  | "ladeny-tlumic-nepovoleny"
-  | "ladeny-tlumic-mimo-rozsah"
-  | "tlumeni-mimo-rozsah"
-  | "tuhost-nepatri"
-  | "predpeti-mimo-rozsah"
-  | "zdvih-mimo-rozsah"
-  | "zdvih-za-uvrati"
-  | "zamek-nepovoleny"
-  | "zamek-na-vetknuti"
-  | "zamek-nedeli"
-  | "zamek-vic-casti"
-  | "kolejiste-mimo-kolej"
-  | "mostovka-na-koleji"
-  | "nad-rozpocet";
+/**
+ * Všechna porušení pravidel úrovně, která kontrola návrhu zná (i souhrn deníku podle nich pozná
+ * známý důvod). `konec-na-prutu` hlásí jen editor u kresleného tahu, hotový návrh ho nemá.
+ */
+export const DRUHY_PROBLEMU = [
+  "jina-uroven",
+  "stycnik-mimo-vyrez",
+  "stycnik-v-zakazane-zone",
+  "stycniky-na-stejnem-miste",
+  "prut-dvakrat",
+  "prut-kratky",
+  "prut-dlouhy",
+  "konec-na-prutu",
+  "prvek-nepovoleny",
+  "prvek-neni-hotovy",
+  "svar-nepovoleny",
+  "pilir-mimo-zaklad",
+  "pilir-sikmy",
+  "zaklad-jen-pilir",
+  "pilir-pahyl",
+  "kotva-jen-tlumic",
+  "kotva-jen-lano",
+  "stycnik-v-terenu",
+  "prut-v-zakazane-zone",
+  "zavazi-nepovolene",
+  "ladeny-tlumic-nepovoleny",
+  "ladeny-tlumic-mimo-rozsah",
+  "tlumeni-mimo-rozsah",
+  "tuhost-nepatri",
+  "predpeti-mimo-rozsah",
+  "zdvih-mimo-rozsah",
+  "zdvih-za-uvrati",
+  "zamek-nepovoleny",
+  "zamek-na-vetknuti",
+  "zamek-nedeli",
+  "zamek-vic-casti",
+  "kolejiste-mimo-kolej",
+  "mostovka-na-koleji",
+  "nad-rozpocet",
+] as const;
+export type DruhProblemu = (typeof DRUHY_PROBLEMU)[number];
 
 /** Porušení pravidla úrovně. `stycnik` a `prut` jsou id z návrhu. */
 export interface ProblemNavrhu {

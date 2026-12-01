@@ -300,7 +300,8 @@ describe("krok nahoře v přehledu", () => {
     expect(odkaz.data).toEqual({ kam: "zacit" });
     // Klik byl první akcí na přehledu.
     expect((await pockejNa(hrac, "stranka.akce")).data).toMatchObject({ jak: "mys" });
-    expect((await udalostiHrace(hrac)).find((u) => u.druh === "sezeni.start")!.data).toEqual({ navrat: false, akce: true });
+    // Začátek sezení nese i to, že hra neběží ve vestavěném prohlížeči jiné aplikace.
+    expect((await udalostiHrace(hrac)).find((u) => u.druh === "sezeni.start")!.data).toEqual({ navrat: false, akce: true, aplikace: false });
     await kontext.close();
   });
 
@@ -418,23 +419,23 @@ describe("zvýrazněná zkouška v první úrovni", () => {
     expect(await telo(s, "prvek-prepnut")).toBe("drevo-lehke");
     expect(await lehky.getAttribute("aria-pressed")).toBe("true");
     expect(await mostovka.getAttribute("aria-pressed")).toBe("false");
-    // Most, který zkouška odmítne (kdo si mostovku vybere znovu, postaví z ní trojúhelníky
-    // a přetáhne rozpočet), ke zkoušce nevybízí: bublina by zakryla hlášení a radila opak.
+    // Most dražší než rozpočet (kdo si mostovku vybere znovu, postaví z ní trojúhelníky a přetáhne
+    // ho) ke zkoušce nevybízí, i když by ji hra pustila nanečisto: slovo má hlášení o rozpočtu
+    // s tlačítkem výměny a bublina by ho zakryla.
+    // (Čtyři díly mostovky po 2,83 m navíc; rozpočet přetáhne až ten poslední, takže hlášení
+    // s částkou a tlačítkem svítí: další tažení by ho schovalo.)
     await mostovka.click();
-    for (const [a, b] of [[[0, 0], [2, 3]], [[2, 3], [4, 0]], [[4, 0], [6, 3]], [[6, 3], [8, 0]]] as [[number, number], [number, number]][]) await tahni(s, a, b);
+    for (const [a, b] of [[[0, 0], [2, 2]], [[2, 2], [4, 0]], [[4, 0], [6, 2]], [[6, 2], [8, 0]]] as [[number, number], [number, number]][]) await tahni(s, a, b);
     await expect.poll(() => telo(s, "pruty")).toBe("6");
     expect(await telo(s, "vyzva-zkousky")).toBeNull();
     expect(await bublina.isVisible()).toBe(false);
-    await tlacitko.click();
-    expect(await telo(s, "rezim")).toBe("stavba");
-    // Hlášení říká, o kolik je most dražší, a nabídne výměnu mostovky mimo cestu jedním klikem
-    // (4 díly mostovky po 3,61 m navíc).
+    // Hlášení říká, o kolik je most dražší, a nabídne výměnu mostovky mimo cestu jedním klikem.
+    // Krátce: částka a tlačítko, nic o tom, že zkouška nejde.
     const hlaseni = s.locator('[data-udaj="hlaseni"]');
     const vymenit = hlaseni.locator('[data-akce="vymenit-mostovku"]');
-    expect((await hlaseni.innerText()).replace(/[\u202f\u00a0]/g, " ")).toBe(
-      "Zkouška nejde: most je o 11 056 Kč nad rozpočtem. Mostovka mimo cestu je zbytečně drahá. Vyměnit za „Lehký trám“",
-    );
-    expect(await vymenit.innerText()).toBe("Vyměnit za „Lehký trám“");
+    // Tlačítko říká i úsporu (bublinu s vysvětlením má jen myš).
+    expect((await hlaseni.innerText()).replace(/[\u202f\u00a0]/g, " ")).toMatch(/^O 3 284 Kč nad rozpočtem\. Vyměnit za „Lehký trám“ \(−[\d ]+ Kč\)$/);
+    expect((await vymenit.innerText()).replace(/[\u202f\u00a0]/g, " ")).toMatch(/^Vyměnit za „Lehký trám“ \(−[\d ]+ Kč\)$/);
     // Výměna: jeden krok, most se vejde do rozpočtu a hlášení řekne novou cenu.
     await vymenit.click();
     await expect.poll(() => s.locator(".rozpocet").getAttribute("data-stav")).not.toBe("nad");
@@ -444,7 +445,11 @@ describe("zvýrazněná zkouška v první úrovni", () => {
     // jen mostovka, hráč staví dál a text by mu překážel (na telefonu přes tlačítka lišty).
     await expect.poll(() => telo(s, "vyzva-zkousky")).toBe("ano");
     expect(await bublina.isVisible()).toBe(false);
-    expect((await pockejNa(await cisloHrace(s), "rozpocet.vymena")).data).toMatchObject({ prutu: 4, zustalo: 0, kde: "zkouska" });
+    expect((await pockejNa(await cisloHrace(s), "rozpocet.vymena")).data).toMatchObject({ prutu: 4, zustalo: 0, kde: "stavba" });
+    // Deník ví i to, že se nabídka ukázala (jednou, i když hlášení svítilo přes několik úprav).
+    const nabidky = (await udalostiHrace(await cisloHrace(s))).filter((u) => u.druh === "rozpocet.nabidka");
+    expect(nabidky.map((u) => u.data?.druh)).toEqual(["mostovka"]);
+    expect(nabidky[0]!.data).toMatchObject({ kde: "stavba" });
     expect((await pockejNa(await cisloHrace(s), "rozpocet.prekrocen")).data!.mimoTrasu).toBeGreaterThan(0);
     // Krok Zpět výměnu vrátí celou; hlášení o překročení se po kroku Zpět neopakuje.
     await s.locator('[data-akce="zpet"]').click();
@@ -497,17 +502,19 @@ describe("zvýrazněná zkouška v první úrovni", () => {
     await kontext.close();
   }, 180_000);
 
-  it("polovina mostovky se složí: kód „slozeni“ má přednost před mezerou jako v pruhu; jiná úroveň zvýraznění nemá", async () => {
+  it("polovina mostovky se složí: kód je „slozeni“, pruh radí mostovku dotáhnout; jiná úroveň zvýraznění nemá", async () => {
     const { kontext, s } = await novyKontext();
     await otevriUroven(s, "1-01");
     const hrac = await cisloHrace(s);
     await tahni(s, [0, 0], [4, 0]);
     await pustADopocitej(s);
-    // Konzola od břehu se složí vlastní vahou; pruh výsledku mluví o složení, ne o mezeře.
+    // Konzola od břehu se složí vlastní vahou: kód příčiny v deníku je složení. Pruh ale radí
+    // první krok, bez kterého most projít nemůže (mezeru u břehu jde dotáhnout tlačítkem).
     expect(await telo(s, "kod-priciny")).toBe("slozeni");
     await s.locator('[data-akce="na-konec"]').click();
     await s.locator(".vysledek").waitFor({ state: "visible" });
-    expect(await telo(s, "pricina")).toMatch(/slož/i);
+    expect(await telo(s, "pricina")).toBe("Mostovce chybí k břehu 4 m. Nejdřív ji dotáhni.");
+    expect(await s.locator('.vysledek [data-akce="vysledek-dotahnout"]').evaluate((t) => t.classList.contains("tlacitko--hlavni"))).toBe(true);
     expect((await pockejNa(hrac, "zkouska.konec")).data).toMatchObject({ pruchod: false, pricina: "slozeni", mezera: true });
     await otevriUroven(s, "1-02");
     await rozbalPaletu(s);

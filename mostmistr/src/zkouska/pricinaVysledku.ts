@@ -34,6 +34,8 @@ export const KODY_PRICINY = [
   "lod",
   /** Výpočet se rozpadl; výsledek neplatí. */
   "rozpad",
+  /** Zkouška nanečisto: most by obstál, ale je dražší než rozpočet úrovně. */
+  "nad-rozpoctem",
 ] as const;
 
 export type KodPriciny = (typeof KODY_PRICINY)[number];
@@ -41,7 +43,7 @@ export type KodPriciny = (typeof KODY_PRICINY)[number];
 export interface PodkladyPriciny {
   vysledek: Pick<
     VysledekZkousky,
-    "pruchod" | "rozpad" | "mezera" | "spadlo" | "prejelo" | "ucastniku" | "opreno" | "pruhyb" | "lode" | "pohyb" | "bezRovnovahy" | "komfort"
+    "pruchod" | "nadRozpoctem" | "rozpad" | "mezera" | "spadlo" | "prejelo" | "ucastniku" | "opreno" | "pruhyb" | "lode" | "pohyb" | "bezRovnovahy" | "komfort"
   >;
   /** Pokus (brnknutí, budič, zkouška do zlomu): neprochází ani nepropadá. */
   pokus: boolean;
@@ -59,11 +61,13 @@ export interface PodkladyPriciny {
  * Kód příčiny, proč most neprošel; null u mostu, který prošel, a u pokusu. Pořadí je stejné
  * jako u věty v pruhu výsledku (`ukazVysledek` v `src/hra/uroven.ts`): rozpad výpočtu, složení, mezera
  * v mostovce, pohyblivý most, průhyb, opření o terén, kmitání (když všichni přešli), první
- * porušení, kmitání, sjetí z podpory, a nakonec to, co je vidět na provozu.
+ * porušení, kmitání, sjetí z podpory, a nakonec to, co je vidět na provozu. Most dražší než
+ * rozpočet, který jinak obstál, má vlastní kód; když neobstál ani tak, platí běžná příčina.
  */
 export function kodPriciny(p: PodkladyPriciny): KodPriciny | null {
   const v = p.vysledek;
   if (p.pokus || v.pruchod) return null;
+  if (v.nadRozpoctem?.obstal) return "nad-rozpoctem";
   if (v.rozpad) return "rozpad";
   if (v.bezRovnovahy && p.slozeni) return "slozeni";
   if (v.mezera && v.spadlo === 0) return "mezera";

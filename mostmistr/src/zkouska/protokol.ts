@@ -316,6 +316,13 @@ export interface ObalkaPrutu {
   /** Veličina, která rozhodovala (síla v N nebo moment v N·m), a únosnost prutu v ní. */
   velicina: number;
   unosnost: number;
+  /**
+   * Největší tlaková síla v prutu za celou zkoušku, N (kladné číslo; 0, když prut tlačený nebyl).
+   * `osova` je síla jen ve chvíli největšího využití: prut, u kterého tehdy rozhodoval tah, mohl
+   * být jindy tlačený a slabší prvek by na jeho místě vybočil. Čte ji odhad zlevnění
+   * (`src/zkouska/zlevneni.ts`); do výpočtu nevstupuje.
+   */
+  tlak: number;
 }
 
 /** Největší síly, kterými most za zkoušku tlačil na jednu podporu. */
@@ -364,8 +371,18 @@ export interface PruhybZkousky {
 }
 
 export interface VysledekZkousky {
-  /** Všichni přešli a přejeli, nikdo nespadl. */
+  /**
+   * Most zkouškou prošel: všichni přešli a přejeli, nikdo nespadl, a most se vešel do rozpočtu
+   * úrovně. Most dražší než rozpočet je zkoušený jen „nanečisto“ (`nadRozpoctem`) a za prošlý
+   * neplatí nikde: ani kdyby všechno unesl.
+   */
   pruchod: boolean;
+  /**
+   * Zkouška nanečisto: most je dražší než rozpočet úrovně. `oKolik` korun, a `obstal`: jestli by
+   * prošel, kdyby se do rozpočtu vešel (všichni přešli, nic z podmínek průchodu neporušil).
+   * Null u mostu v rozpočtu, v úrovni bez rozpočtu a u pokusů (brnknutí, budič, zkouška do zlomu).
+   */
+  nadRozpoctem: { oKolik: number; obstal: boolean } | null;
   /**
    * Kolik lidí a vozidel mělo přejít, kolik jich přešlo a kolik spadlo. Řada lidí, kterou
    * simulace vede jako jednoho účastníka, se počítá po lidech.

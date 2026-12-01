@@ -44,10 +44,10 @@ export interface MostKZapisu {
 
 /**
  * Proč most na výkresu zapsat nejde: ještě neprošel zkouškou (nebo se od ní změnil), při
- * poslední zkoušce neprošel, prošel, ale něco se na něm porušilo, je to cizí most z odkazu,
- * nebo je na zápis příliš velký.
+ * poslední zkoušce neprošel, prošel, ale něco se na něm porušilo, obstál jen nanečisto (je dražší
+ * než rozpočet úrovně), je to cizí most z odkazu, nebo je na zápis příliš velký.
  */
-export type DuvodBezZapisu = "nezkouseno" | "neprosel" | "poruseny" | "host" | "velky";
+export type DuvodBezZapisu = "nezkouseno" | "neprosel" | "poruseny" | "drahy" | "host" | "velky";
 
 export interface MoznostiZebricku {
   uroven: string;

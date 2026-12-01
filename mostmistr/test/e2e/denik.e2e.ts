@@ -292,7 +292,8 @@ describe("zpětná vazba", () => {
     const predtim = zadosti.denik;
 
     await stranka.locator('.paleta__prvky button[data-prvek="drevo-lehke"]').click();
-    await tahni([0, 0], [2, 1]);
+    // Šestý prut do volného bodu rastru (do středu krokve 0;0→4;2 by ho editor nepoložil: uprostřed prutu styčník není).
+    await tahni([0, 0], [1, 2]);
     await stranka.locator(PLATNO).focus();
     await stranka.keyboard.press("Space");
     await stranka.locator('body[data-zkouska="hotovo"]').waitFor({ timeout: 60_000 });
@@ -567,8 +568,8 @@ describe("stránka správce", () => {
   });
 });
 
-describe("zkouška, kterou hra nepustí", () => {
-  it("most dražší než rozpočet se nezkouší a deník si zapíše proč", async () => {
+describe("most dražší než rozpočet", () => {
+  it("do zlomu ho hra nepustí, běžnou zkoušku pustí nanečisto a deník zapíše obojí", async () => {
     const hrac = await prohlizec.newContext({ locale: "cs-CZ", viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
     const puvodni = stranka;
     stranka = await hrac.newPage();
@@ -584,17 +585,33 @@ describe("zkouška, kterou hra nepustí", () => {
         await tahni(od, k);
       }
       expect(await telo("pruty")).toBe("8");
+      // Zkouška do zlomu (klávesa D) se počítá do výzvy: most nad rozpočtem ji nedostane.
       await stranka.locator(PLATNO).focus();
-      await stranka.keyboard.press("Space");
+      await stranka.keyboard.press("d");
       expect(await telo("rezim")).toBe("stavba");
       expect(await stranka.locator(".vykres__hlaseni").innerText()).toContain("rozpoč");
+      // Běžná zkouška proběhne nanečisto.
+      await stranka.keyboard.press("Space");
+      expect(await telo("rezim")).toBe("zkouska");
+      await stranka.locator('body[data-zkouska="hotovo"], body[data-zkouska="chyba"]').waitFor({ timeout: 60_000 });
+      expect(await telo("zkouska")).toBe("hotovo");
+      const oKolik = Number(await telo("nanecisto"));
+      expect(oKolik).toBeGreaterThan(0);
+      const cislo = await stranka.evaluate(() => window.localStorage.getItem("mostmistr.hrac") ?? "");
       // Odchod z úrovně deník odešle.
       await stranka.goto(adresa);
       await stranka.locator(".karta").first().waitFor();
       const odmitnuta = await pockejNaUdalost("zkouska.odmitnuta");
-      expect(odmitnuta).toMatchObject({ uroven: "1-01", data: { duvod: "nad-rozpocet", pokus: null } });
-      expect(odmitnuta.data!.cena).toBeGreaterThan(45_000);
-      expect((await prijateUdalosti()).some((u) => u.druh === "zkouska.start")).toBe(false);
+      expect(odmitnuta).toMatchObject({ uroven: "1-01", data: { duvod: "nad-rozpocet", pokus: "zlom" } });
+      expect(odmitnuta.data!.cena).toBe(45_000 + oKolik);
+      // Jen události tohohle hráče (sklad drží i deník z předchozích testů).
+      const udalosti = (await prijateDavky()).filter((d) => d.hlavicka.hrac === cislo).flatMap((d) => d.udalosti);
+      expect(udalosti.filter((u) => u.druh === "zkouska.odmitnuta")).toHaveLength(1);
+      expect(udalosti.find((u) => u.druh === "zkouska.start")).toMatchObject({ uroven: "1-01", data: { pokus: null, cena: 45_000 + oKolik } });
+      const konec = udalosti.find((u) => u.druh === "zkouska.konec")!;
+      expect(konec).toMatchObject({ uroven: "1-01", data: { pruchod: false, nadRozpoctem: oKolik, pokus: null, medaile: { pruchod: false, rozpocet: false, mistrovska: false } } });
+      // Most nad rozpočtem se nezapočítal: karta první úrovně nemá žádnou medaili.
+      expect(await stranka.locator('[data-udaj="prehled-postup"]').getAttribute("data-projito")).toBe("0");
     } finally {
       stranka = puvodni;
       await hrac.close();
@@ -655,4 +672,60 @@ describe("zpětná vazba z pískoviště", () => {
       await hrac.close();
     }
   }, 120_000);
+});
+
+describe("doměření verze 0.26.0", () => {
+  it("deník zapíše kliknutí na přehledu mimo odkazy, marné pokusy o kreslení a nástroj použitý pod Více", async () => {
+    const hrac = await prohlizec.newContext({ locale: "cs-CZ", viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+    const puvodni = stranka;
+    stranka = await hrac.newPage();
+    const drivejsi = new Set((await prijateDavky()).map((d) => d.hlavicka.sezeni));
+    try {
+      // Přehled: klik na zamčenou úroveň a klik do prázdna; odkaz ani tlačítko se nezapisuje.
+      await stranka.goto(adresa);
+      await stranka.locator(".karta").first().waitFor();
+      await stranka.locator('.karta[data-zamceno="true"]').first().click();
+      await stranka.locator("#obrazovka-prehled h1").first().click();
+      await stranka.locator('[data-akce="prehled-start"]').click();
+      await stranka.locator(PLATNO).waitFor();
+      await stranka.locator('#okno-zadani[open] button[value="zavrit"]').click();
+      // Výkres: klik do prázdna bez tažení, tah z prázdného místa (bere se jako výběr), klik na
+      // kotvu bez tažení a tah delší, než prvek dovoluje.
+      const prazdno = await bodSveta(4, 3);
+      await stranka.mouse.click(prazdno.x, prazdno.y);
+      await tahni([2, 3], [6, 4]);
+      const kotva = await bodSveta(0, 0);
+      await stranka.mouse.click(kotva.x, kotva.y);
+      await stranka.locator('.paleta__prvky button[data-prvek="drevo-lehke"]').click();
+      await tahni([0, 0], [8, 3]);
+      expect(await telo("pruty")).toBe("0");
+      // Nástroj schovaný pod Více: rozbalit a otevřít slovníček (na prázdném výkresu jde použít).
+      await rozbalPaletu(stranka);
+      await akce("pojmy").click();
+      await stranka.goto(adresa);
+      await stranka.locator(".karta").first().waitFor();
+      await pockejNaUdalost("paleta.vedlejsi");
+      // Jen události tohoto hráče (nové sezení), v pořadí, v jakém vznikly.
+      const nove = (await prijateDavky())
+        .filter((d) => !drivejsi.has(d.hlavicka.sezeni))
+        .flatMap((d) => d.udalosti)
+        .sort((a, b) => a.t - b.t);
+      const druhu = (druh: string): UdalostDeniku[] => nove.filter((u) => u.druh === druh);
+      expect(druhu("sezeni.start")[0]).toMatchObject({ data: { aplikace: false } });
+      expect(druhu("prehled.klik").map((u) => u.data!.co)).toEqual(["zamcena", "jinde"]);
+      expect(druhu("prehled.opusten")).toHaveLength(1);
+      expect(druhu("stavba.pokus").map((u) => [u.data!.jak, u.data!.duvod ?? null])).toEqual([
+        ["tuknuti", null],
+        ["tah", "vyber"],
+        ["tuknuti", null],
+        ["tah", "prut-dlouhy"],
+      ]);
+      expect(druhu("paleta.vedlejsi").map((u) => u.data!.co)).toEqual(["pojmy"]);
+      // Souhrn z toho pozná, který schovaný nástroj hráči používají.
+      expect(souhrnDeniku(await prijateDavky()).urovne.find((u) => u.uroven === "1-01")).toMatchObject({ vedlejsi: { pojmy: 1 } });
+    } finally {
+      stranka = puvodni;
+      await hrac.close();
+    }
+  });
 });

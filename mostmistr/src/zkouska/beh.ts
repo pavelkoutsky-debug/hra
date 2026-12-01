@@ -77,9 +77,10 @@ export class BehZkousky {
       });
       return;
     }
-    // Brnknout a rozkmitat budičem se smí i most dražší, než je rozpočet: pokus nic nehodnotí.
-    const pokus = vstup.brnknuti !== undefined || vstup.budic !== undefined;
-    const problemy = zkontrolujNavrh(vstup.navrh, vstup.uroven).filter((p) => !(pokus && p.druh === "nad-rozpocet"));
+    // Most dražší, než je rozpočet, se zkoušet smí: běžná zkouška je pak „nanečisto“ (výsledek ho
+    // za prošlý nepočítá, `VysledekZkousky.nadRozpoctem`) a brnknutí ani budič nic nehodnotí.
+    // Rozpočet platí jen pro zkoušku do zlomu: ta se počítá do výzvy o únosnost na korunu.
+    const problemy = zkontrolujNavrh(vstup.navrh, vstup.uroven).filter((p) => !(p.druh === "nad-rozpocet" && !vstup.zlom));
     if (problemy.length > 0) {
       this.#posli({ typ: "chyba", kod: "neplatny-vstup", podrobnosti: problemy.map((p) => p.druh).join(", ") });
       return;

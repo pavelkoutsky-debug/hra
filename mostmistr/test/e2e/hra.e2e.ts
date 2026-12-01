@@ -299,7 +299,7 @@ describe("stavba myší", () => {
     await stranka.screenshot({ path: `${SLOZKA}/23-vesadlo.png` });
   });
 
-  it("most dražší než rozpočet na zkoušku nepustí", async () => {
+  it("most dražší než rozpočet hlásí částku hned při stavbě a do zlomu ho hra nepustí", async () => {
     // Tři zbytečné krokve navíc: cena přeleze 45 000 Kč.
     await stranka.keyboard.press("2");
     await tahni([0, 0], [2, 4]);
@@ -313,15 +313,20 @@ describe("stavba myší", () => {
     expect(await stranka.locator('[data-udaj="hlaseni"] button').count()).toBe(0);
     expect(await stranka.locator(".rozpocet").evaluate((e) => getComputedStyle(e).borderTopColor)).toBe("rgb(255, 209, 102)");
     await tahni([6, 4], [8, 0]);
+    // Výkres ukazuje cenovky u tří nejdražších prutů mimo mostovku na cestě.
+    await expect.poll(() => telo("cenovky")).toMatch(/^\d+:\d+;\d+:\d+;\d+:\d+$/);
+    // Zkouška do zlomu se počítá do výzvy, takže ji most nad rozpočtem nedostane (klávesa D
+    // funguje, i když je tlačítko v první kapitole pod „Více“). Běžnou zkoušku by hra pustila
+    // nanečisto: to zkouší `rozpocet.e2e.ts`.
     await stranka.locator("#obrazovka-uroven canvas.vykres__platno").focus();
-    await stranka.keyboard.press("Space");
+    await stranka.keyboard.press("d");
     expect(await telo("rezim")).toBe("stavba");
-    // Po stisku Zkoušky hlášení řekne, o kolik.
-    expect((await udaj("hlaseni")).replace(/[\u202f\u00a0]/g, " ")).toBe("Zkouška nejde: most je o 5 654 Kč nad rozpočtem.");
+    expect((await udaj("hlaseni")).replace(/[\u202f\u00a0]/g, " ")).toBe("Do zlomu jde jen most v rozpočtu: tenhle je o 5 654 Kč dražší.");
     for (let i = 0; i < 4; i++) await stranka.keyboard.press("Control+z");
     expect(await pocetPrutu()).toBe(5);
     // 33 133 Kč se do rozpočtu vejde, do inženýrského (32 500 Kč) ne.
     expect(await stranka.locator(".rozpocet").getAttribute("data-stav")).toBe("ok");
+    expect(await telo("cenovky")).toBeNull();
   });
 });
 
