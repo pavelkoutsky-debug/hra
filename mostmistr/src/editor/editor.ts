@@ -684,6 +684,31 @@ export class Editor {
     return this.#zmen(smaz(this.#navrh, this.vybranePruty, this.vybraneStycniky), "smazani");
   }
 
+  /** Má některý vybraný styčník daný přídavek (svar, zámek, závaží, laděný tlumič)? */
+  maPridavek(ktery: "svar" | "zamek" | "zavazi" | "ladeny"): boolean {
+    return this.#navrh.stycniky.some(
+      (s) =>
+        this.vybraneStycniky.has(s.id) &&
+        (ktery === "svar" ? s.svar === true : ktery === "zamek" ? s.zamek === true : ktery === "zavazi" ? (s.zavazi ?? 0) > 0 : s.tlumic !== undefined),
+    );
+  }
+
+  /**
+   * Odebere vybraným styčníkům jeden přídavek (svar, zámek, závaží nebo laděný tlumič) a nic
+   * jiného: styčníky, jejich pruty i ostatní přídavky zůstanou. Jeden krok historie. Tak maže
+   * Delete u styčníku, který vybral nástroj přídavku (přídavek je vlastnost styčníku, a smazat
+   * styčník by vzalo i pruty kolem). Vrací false, když žádný vybraný styčník přídavek nemá.
+   */
+  odeberPridavek(ktery: "svar" | "zamek" | "zavazi" | "ladeny"): boolean {
+    if (!this.maPridavek(ktery)) return false;
+    const stycniky = this.vybraneStycniky;
+    const navrh = this.#navrh;
+    if (ktery === "svar") return this.#zmen(nastavSvar(navrh, stycniky, false), "svar");
+    if (ktery === "zamek") return this.#zmen(nastavZamek(navrh, stycniky, false), "zamek");
+    if (ktery === "zavazi") return this.#zmen(nastavZavazi(navrh, stycniky, () => 0), "zavazi");
+    return this.#zmen(nastavLadenyTlumic(navrh, stycniky, () => undefined), "ladeny");
+  }
+
   /** Smaže celý most. */
   smazVse(): boolean {
     if (this.#navrh.pruty.length === 0) return false;

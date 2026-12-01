@@ -2819,12 +2819,12 @@ export function spustUroven(
       prvek('[data-akce="tlumeni-plus"]', HTMLButtonElement).disabled = tlumeni >= rozsah.nejvetsi;
     }
     obnovAnalyzu();
-    nastav("smazat", editor.neconiJeVybrano);
+    nastav("smazat", lzeSmazat());
     nastav("zrcadlit", navrh.pruty.length > 0);
     nastav("zpet", editor.lzeZpet);
     nastav("znovu", editor.lzeZnovu);
     nastav("zpet-rychle", editor.lzeZpet);
-    nastav("smazat-rychle", editor.neconiJeVybrano);
+    nastav("smazat-rychle", lzeSmazat());
     nastav("smazat-vse", navrh.pruty.length > 0);
     nastav("export", navrh.pruty.length > 0);
     nastav("import", true);
@@ -3320,8 +3320,27 @@ export function spustUroven(
     else zavesLadenyTlumic();
   }
 
+  /**
+   * Přídavek, který by Delete odebral místo styčníku: styčník vybral nástroj přídavku (svar,
+   * zámek, závaží, laděný tlumič). Přídavek je vlastnost styčníku; smazat styčník by vzalo
+   * i pruty kolem (zpráva hráče: „nejde označit tlumič a smazat deletem“). Lano vybrané
+   * Napínákem je prut a maže se samo, bez okolí.
+   */
+  function pridavekKeSmazani(): Exclude<Pridavek, "napinak"> | null {
+    return jePridavek(nastroj) && nastroj !== "napinak" && editor.vybraneStycniky.size > 0 ? nastroj : null;
+  }
+
+  /** Má Delete co udělat? U styčníku vybraného přídavkem jen tehdy, když ten přídavek má. */
+  function lzeSmazat(): boolean {
+    const pridavek = pridavekKeSmazani();
+    return pridavek ? editor.maPridavek(pridavek) : editor.neconiJeVybrano;
+  }
+
+  /** Delete, Backspace a tlačítka Smazat: výběr, nebo jen přídavek styčníku, který vybral jeho nástroj. */
   function smazVybrane(): void {
-    if (rezim === "stavba" && editor.smazVybrane()) skryjHlaseni();
+    if (rezim !== "stavba") return;
+    const pridavek = pridavekKeSmazani();
+    if (pridavek ? editor.odeberPridavek(pridavek) : editor.smazVybrane()) skryjHlaseni();
   }
 
   function zrcadli(): void {

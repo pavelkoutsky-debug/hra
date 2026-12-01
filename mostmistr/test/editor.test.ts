@@ -563,6 +563,83 @@ describe("závaží a tlumiče", () => {
     expect(navrh.stycniky.find((s) => s.x === 20 && s.y === 0)).toMatchObject({ zavazi: 100 });
     expect(zkontrolujNavrh(navrh, lavka)).toEqual([]);
   });
+  it("odebrání přídavku nechá styčník i pruty: tak maže Delete u styčníku vybraného nástrojem přídavku", () => {
+    // Zpráva hráče: „nejde označit tlumič a smazat deletem – vždy mi smaže i okolní konstrukci“.
+    const lavka = nactiUroven(JSON.parse(readFileSync(new URL("../urovne/5-01.json", import.meta.url), "utf8")));
+    const k = new Kreslic("5-01");
+    k.prut("mostovka-drevo", [0, 0], [4, 0]);
+    k.prut("mostovka-drevo", [4, 0], [8, 0]);
+    k.prut("drevo-lehke", [0, 0], [4, 2]);
+    k.prut("drevo-lehke", [4, 2], [4, 0]);
+    k.bod(4, 0, { tlumic: { hmota: 300, frekvence: 2 }, zavazi: 500, svar: true });
+    const e = new Editor(lavka, k.navrh());
+    const stred = e.navrh.stycniky.find((st) => st.x === 4 && st.y === 0)!.id;
+    const pred = e.navrh;
+    // Bez výběru není co odebrat.
+    expect(e.odeberPridavek("ladeny")).toBe(false);
+    e.vyberJenStycnik(stred);
+    expect(e.maPridavek("ladeny")).toBe(true);
+    expect(e.odeberPridavek("ladeny")).toBe(true);
+    // Zmizel jen tlumič: závaží, svar, styčník i všechny pruty zůstaly a výběr taky.
+    expect(e.navrh.pruty).toEqual(pred.pruty);
+    expect(e.navrh.stycniky.find((st) => st.id === stred)).toEqual({ id: stred, x: 4, y: 0, zavazi: 500, svar: true });
+    expect([...e.vybraneStycniky]).toEqual([stred]);
+    expect(e.posledniAkce).toBe("ladeny");
+    // Podruhé už tlumič nemá: nic se nestane a historie nepřibude.
+    expect(e.maPridavek("ladeny")).toBe(false);
+    expect(e.odeberPridavek("ladeny")).toBe(false);
+    // Závaží a svar stejně, každé zvlášť.
+    expect(e.odeberPridavek("zavazi")).toBe(true);
+    expect(e.odeberPridavek("svar")).toBe(true);
+    expect(e.navrh.stycniky.find((st) => st.id === stred)).toEqual({ id: stred, x: 4, y: 0 });
+    expect(e.navrh.pruty).toEqual(pred.pruty);
+    // Každé odebrání je jeden krok Zpět.
+    e.zpet();
+    e.zpet();
+    e.zpet();
+    expect(e.navrh).toBe(pred);
+    expect(e.lzeZpet).toBe(false);
+    // Pro srovnání: smazání vybraného styčníku (nástroj Výběr) bere i jeho pruty, jako dřív.
+    e.vyberJenStycnik(stred);
+    expect(e.smazVybrane()).toBe(true);
+    expect(e.navrh.pruty).toHaveLength(1);
+  });
+
+  it("zámek zvedacího mostu se odebere stejně; viskózní tlumič a lano jsou pruty a mažou se samy, bez okolí", () => {
+    const zvedaci = nactiUroven(kanal);
+    const k = new Kreslic("7-01");
+    k.prut("mostovka-ocel", [0, 0], [6, 0]);
+    k.prut("mostovka-ocel", [6, 0], [12, 0]);
+    k.bod(6, 0, { zamek: true });
+    const e = new Editor(zvedaci, k.navrh());
+    e.vyberJenStycnik(e.navrh.stycniky.find((st) => st.x === 6)!.id);
+    expect(e.odeberPridavek("zamek")).toBe(true);
+    expect(e.navrh.stycniky.some((st) => st.zamek)).toBe(false);
+    expect(e.navrh.pruty).toHaveLength(2);
+    // Viskózní tlumič (prut „tlumic“) vybraný kliknutím: Delete smaže jen ten prut. Styčník na
+    // mostovce zůstane s mostovkou; konec, do kterého nic jiného nevede, zmizí s ním.
+    const s = new Kreslic("2-04");
+    s.prut("mostovka-drevo", [0, 0], [4, 0]);
+    s.prut("mostovka-drevo", [4, 0], [8, 0]);
+    s.prut("tlumic", [4, 0], [4, -3], { tlumeni: STUPNE_TLUMENI[2]! });
+    const t = new Editor(nactiUroven(JSON.parse(readFileSync(new URL("../urovne/2-04.json", import.meta.url), "utf8"))), s.navrh());
+    t.vyberJenPrut(2);
+    expect(t.smazVybrane()).toBe(true);
+    expect(t.navrh.pruty.map((p) => p.prvek)).toEqual(["mostovka-drevo", "mostovka-drevo"]);
+    expect(t.navrh.stycniky.map((st) => `${st.x};${st.y}`).sort()).toEqual(["0;0", "4;0", "8;0"]);
+    // Lano vybrané nástrojem Napínák (napínák je nastavení lana, ne přídavek styčníku): totéž.
+    const l = new Kreslic("4-03");
+    l.prut("mostovka-ocelobeton", [18, 0], [24, 0]);
+    l.prut("pilir", [24, -10], [24, 0]);
+    l.prut("pilir", [24, 0], [24, 12]);
+    l.prut("lano", [24, 12], [18, 0], { predpeti: 0.2 });
+    const n = new Editor(nactiUroven(naLanech), l.navrh());
+    n.vyberJenPrut(3);
+    expect(n.predpetiVyberu).not.toBeNull();
+    expect(n.smazVybrane()).toBe(true);
+    expect(n.navrh.pruty.map((p) => p.prvek)).toEqual(["mostovka-ocelobeton", "pilir", "pilir"]);
+    expect(n.navrh.stycniky).toHaveLength(4);
+  });
 });
 
 describe("pohyblivý most v editoru", () => {
