@@ -1,6 +1,6 @@
 # Mostmistr — stav vývoje
 
-Poslední aktualizace: 26. 11. 2026
+Poslední aktualizace: 1. 12. 2026
 
 ## Milníky
 
@@ -32,6 +32,7 @@ Poslední aktualizace: 26. 11. 2026
 | Zveřejnění | **Hra je veřejná od 25. 11. 2026** (verze 0.23.1): zadavatel nastavil hesla a vypnul přihlášení, denní rozbor běží, ostrý web prošel zkouškami z `docs/ZVEREJNENI.md`; nalezený časový limit zápisu velkého mostu do žebříčku je opravený; viz „Po zveřejnění“ |
 | M18 První minuty | Hotovo (26. 11. 2026, verze 0.24.0, doplněk 0.24.1): první milník podle denního rozboru. Začátek hry, mostovka přes kraj břehu (hlášení z 1-02), rada po druhém stejném nezdaru, posun víc styčníků naráz, víc údajů v deníku a v podkladech rozboru; viz „M18 — výsledek“ |
 | M19 Méně textu | Hotovo (27. 11. 2026, verze 0.25.0): druhý milník podle denního rozboru a zprávy hráče („příliš mnoho textu, nepřehledné“). Kratší začátek (zadání, přehled, upozornění), vedlejší nástroje první kapitoly pod „Více“, rozpočet řešený při stavbě jedním tlačítkem, verdikty, které říkají, co udělat, a náhled nápovědy po třetím nezdaru; souhrn deníku stíhá i dny s tisíci dávek; viz „M19 — výsledek“ |
+| M20 Rozpočet a editor | Hotovo (1. 12. 2026, verze 0.26.0): třetí milník podle denních rozborů, tentokrát za celý první týden (637 hráčů) a z devíti zpráv hráčů. Zkouška nanečisto i nad rozpočtem a zlevnění mostu jedním tlačítkem, napojení na pilíř v libovolné výšce (hlášení ze 4-03), Delete jen u přídavku, dotažení mezery u břehu tlačítkem a doměření toho, co rozbory postrádaly; viz „M20 — výsledek“. **Verze 0.27.0** (telefon, síly na pilíři, hvězdičky) je rozhodnutá a čeká |
 
 ## Kde práce stojí (24. 11. 2026)
 
@@ -54,7 +55,51 @@ Poslední aktualizace: 26. 11. 2026
 - **Denní rozbor běží** (kritérium M16 „rozbor za poslední den vznikne bez zásahu člověka“ je splněné): naplánovaná úloha každý den ve 4:43 našeho času, první rozbor je za 24. 11. 2026. Návrhy dalších verzí teď mají vycházet z něj (stránka správce, záložka Denní rozbor).
 - **M18 První minuty** (verze 0.24.0) je hotový, viz „M18 — výsledek“. Je to první milník, který nevychází z koncepce ani z recenze, ale z čísel o hráčích: zadavatel 26. 11. 2026 vybral všechny čtyři návrhy prvního denního rozboru. **Další verze se plánují stejně:** rozbor (stránka správce, záložka Denní rozbor) navrhne, zadavatel vybere. Jestli M18 zabral, se pozná na číslech v oddíle „Jak poznat, že to zabralo“.
 - **M19 Méně textu** (verze 0.25.0) je hotový, viz „M19 — výsledek“. Vychází z rozboru za 26. 11. 2026 (331 hráčů) a ze zprávy hráče s hodnocením 1; zadavatel 27. 11. vybral všechny čtyři části plánu. Jestli zabral, se pozná na číslech v oddíle „Jak poznat, že to zabralo“ tamtéž. **Další na řadě** (navrženo, nevybráno): rozložení pro telefon jako samostatný milník, konkrétnější rady ke kmitání v 2-03 a 2-05, zkouška ve vestavěném prohlížeči Androidu (8 chyb „Java object is gone“).
+- **M20 Rozpočet a editor** (verze 0.26.0) je hotový, viz „M20 — výsledek“. Zadavatel 1. 12. 2026 prošel rozbory prvního týdne a rozhodl o dvou verzích; **další na řadě je 0.27.0**: úpravy pro telefon podle čísel o marných pokusech o kreslení (sloučit až po zkoušce zadavatele na skutečném telefonu z náhledu pull requestu), věta s čísly o silách na pilíři ve 4-04 a 4-05 a hodnocení hvězdičkami po 1-05. Co zadavatel odmítl nebo odložil, je v `ROZHODNUTI_ZADAVATELE` (`src/server/coHraUmi.ts`) a v oddíle „M20 — výsledek“. Pomocní agenti od 1. 12. zase běží na hlavním modelu.
 - **Zbývá na zadavateli:** `/otisky.html` ve skutečném Firefoxu, v Safari a na telefonu, náhled odkazu v chatu, zkouška omezení počtu žádostí z jednoho připojení, smazání zkušebních dat ve správě a po týdnu spotřeba v přehledu Netlify.
+
+## M20 — výsledek
+
+Verze hry 0.26.0. Fyzika se nemění (verze 9, otisky stejné), formáty úrovně, návrhu ani uloženého postupu taky ne. Uložený výtah deníku má verzi 5 (server dny spočítá znovu).
+
+**Proč vznikl: první týden s hráči (25. až 30. 11. 2026).** Zadavatel nechal 1. 12. projít všech šest denních rozborů a devět zpráv hráčů. Za týden 637 hráčů (616 nových, 156 na dotyku), 795 sezení, 64 si záznam vypnulo. Cesta kampaní: 471 otevřelo 1-01, 321 ji prošlo, 190 prošlo 1-03, do druhé kapitoly došlo 98, do třetí 25, kampaň dohráli 3. Bez úrovně kampaně zůstalo 162 hráčů (25 %; po 0.25.0 15 až 19 % kromě dne s hodně telefony). Na dotyku odešlo z 1-01 bez zkoušky 39 hráčů z 97 (40 %), na počítači 52 ze 374 (14 %).
+
+Co z rozborů a zpráv plynulo a co ukázalo ověření v kódu:
+
+- **Rozpočet.** 0.25.0 zabrala v 1-01 (nepuštěná zkouška u 37 % hráčů úrovně, potom 5 až 12 %), dál ne: 30. 11. hra kvůli rozpočtu nepustila zkoušku 34 hráčům ze 73 (59 zkoušek), výměnu mostovky použil jeden. Za týden v 1-03 95 hráčů z 248. Od 1-03 most nezdražuje mostovka mimo cestu, ale těžké dřevo a počet prutů.
+- **Hlášení ze 4-03** („mám vzorový most s odpovídající cenou dle nápovědy a nelze splnit mistrovskou“; za týden žádná mistrovská z 12 průchodů). Sonda: vzorový most medaili dá (využití 0,538 při limitu 0,6), když je postavený přesně a dopnutý tlačítkem. Editor ale tah pylonu 0→13 m dělí na 0→7 a 7→13, kdežto vzor má styčník v 11 m; lano z bodu pilíře bez styčníku editor odmítl bez důvodu. Kotevní lano ze 7 m dává cenu 1 462 281 Kč (vzor 1 464 802) a využití 0,695: medaile není. Pylon tažený jedním tahem od základu přes mostovku se navíc se styčníkem mostovky nespojil (díly −10→2 a 2→13) a most neprošel.
+- **Zpráva z pískoviště:** Delete u laděného tlumiče smaže styčník i s pruty (tlumič je vlastnost styčníku).
+- **Mezera u břehu:** za týden 110 zkoušek skončilo tím, že mostovka nedosáhla na předmostí, přestože značka svítila (124krát).
+- **5-04 a 8-02** (medián 22 zkoušek do průchodu, 7 a 4 hráči): rozbor navrhoval zmírnit. Změřeno: mosty pro průchod mají na kmitání rezervu 26 % (1,86 proti 2,5 m/s²) a 18 % (0,82 proti 1,0); úrovně rozbité nejsou a nemění se.
+- **Čísla, která chyběla:** jestli náhled nápovědy pomáhá projít, co hráči hledají pod „Více“ (v 1-01 ho rozbalí 12 až 30 %), co dělali na přehledu ti, kdo nevešli do úrovně, a co na výkresu zkoušeli hráči bez jediného prutu.
+
+**Rozhodnutí zadavatele (1. 12. 2026).** Dvě verze. **0.26.0 (tento milník):** rozpočet bez odmítnutí („obojí“: zkouška nanečisto i nad rozpočtem a označení drahých prutů s výměnou), editor (napojení na pilíř, tah přes styčník, Delete u přídavku), dotažení mezery u břehu tlačítkem, doměření včetně dotyku. **0.27.0 (potom):** telefon („změřit a opravit známé“; telefonní část se sloučí až po zkoušce zadavatele na skutečném telefonu z náhledu), věta s čísly o silách na pilíři ve 4-04 a 4-05 (bez šipek), hodnocení hvězdičkami po 1-05. **Nedělá se:** kmitání mezi pokusy a měnící se rada, nabídka pokračovat po zkoušce kapitoly, rada pro zvedací mosty, nový hráč rovnou do 1-01 (přehled zůstává první obrazovkou), zmírnění 5-04 a 8-02. Přání hráčů mimo verzi: větší mosty s volbou řešení a dvojité základy (námět na obsah), veřejný repozitář (rozhodnutí zadavatele; v kořeni repozitáře je jiný projekt).
+
+**Rozpočet bez odmítnutí.** Most dražší než rozpočet úrovně se zkouší **nanečisto**: zkouška proběhne, ale úroveň se nezapočítá jako projitá a medaile, rekordy, galerie, paměť prošlých mostů, výzva z odkazu, žebříček ani uzavření případu z něj nejsou (`VysledekZkousky.nadRozpoctem`, `pruchod` i medaile false; simulace o rozpočtu neví a otisk je stejný). Při přehrávání to říká hlášení, pruh výsledku má nadpis „Zkouška nanečisto“, větu „Most drží, ale je o … nad rozpočtem“ a žádné razítko; most, který neobstál, má běžný verdikt s krátkým dovětkem. Rozpočet dál zavírá jen zkoušku do zlomu. **Úspora jedním tlačítkem** v pruhu a po návratu ke stavbě: nejdřív výměna mostovky mimo cestu, jinak zlevnění podle zkoušky (pruty s rezervou za nejlevnější prut, se kterým odhad využití vyjde nejvýš 80 %; jen tolik prutů, aby se most do rozpočtu vešel; jeden krok Zpět). Je to odhad, o mostě rozhodne další zkouška: mosty autora 1-04 a 1-05 přestavěné na těžké trámy se do rozpočtu dostanou na jedno kolo, 1-03 na dvě. Při stavbě nad rozpočtem ukazuje výkres cenovky u nejvýš tří nejdražších prutů mimo mostovku na cestě; hlášení o překročení je jen částka a případné tlačítko.
+
+**Editor.** Na pilíř jde napojit prut i lano v libovolné výšce na rastru (díl pilíře se tam rozdělí, jeden krok Zpět; při tažení je místo napojení označené). Tah pilíře i mostovky dostane styčník všude, kde vede přes styčník návrhu, kotvu, základ nebo díl pilíře, takže pylon tažený přes hotovou mostovku se s ní spojí. Tah z těla jiného prutu řekne, proč jen vybírá. Most pro mistrovskou 4-03 nakreslený přirozenými tahy po dopnutí dostane všechny tři medaile (cena 1 464 802 Kč, využití 0,538) a `test/tahy.test.ts` kreslí tahy každý most z nápovědy; dělení pylonu jinde zkoušku nemění (využití 0,5375 až 0,5384). V komisi jinde rozdělený pilíř není změna. **Delete u styčníku vybraného nástrojem přídavku** (laděný tlumič, závaží, svar, zámek) odebere jen přídavek; výběr při kreslení a nástrojem Výběr a posun maže styčník i s pruty jako dřív.
+
+**Mezera u břehu.** Tlačítko „Dotáhnout k břehu“ v hlášení u značky při stavbě, v hlášení při spuštění zkoušky a v pruhu výsledku (hlavní tlačítko, když zkouška neprošla kvůli mezeře); dotáhne oba břehy naráz, jeden krok Zpět, v komisi se nenabízí.
+
+**Doměření.** Deník nově nese marné pokusy o kreslení na začátku stavby (`stavba.pokus`: ťuknutí bez tažení, tah bez výsledku s důvodem, gesto dvěma prsty), nástroj použitý pod „Více“, kliknutí na přehledu mimo odkazy a čas na něm, a ano nebo ne o vestavěném prohlížeči jiné aplikace. Souhrn z toho počítá, co na výkresu zkusili hráči bez jediného prutu (zvlášť na dotyku), průchody po náhledu nápovědy, důvody nepuštěných zkoušek, značky po hráčích, zkoušky nanečisto a kolik hráčů po nich prošlo, nabídky a provedení úspory a dotažení; chyby prohlížeče mimo kód hry jsou zvlášť. Podklady rozboru nesou nové pole `rozhodnuti` (co zadavatel o návrzích rozhodl), aby je úloha neopakovala; zadání úlohy v `docs/ROZBOR.md` je doplněné.
+
+**Jak poznat, že to zabralo** (čísla ze souhrnu deníku, první celý den verze 0.26.0):
+
+- `zkousekNanecisto` a `hracuNanecistoPrusli`: aspoň polovina hráčů, kteří most zkoušeli nanečisto, potom projde v rozpočtu (před změnou: 30. 11. hra 34 hráčům zkoušku vůbec nepustila).
+- `hracuSNabidkouZlevneni` proti `hracuSeZlevnenim` a `hracuSNabidkouVymeny` proti `hracuSVymenou`: kolik hráčů nabídku vidělo a kolik ji vzalo (dosud se nevědělo, jestli ji vidí).
+- 4-03: aspoň jedna mistrovská medaile (za první týden žádná z 12 průchodů).
+- `hracuSNabidkouDotazeni` proti `hracuSDotazenim` a počet nezdarů „mostovka nedosáhla na předmostí“ (110 za týden).
+- `bezPrutuNaDotyku` v 1-01: podle toho, jestli hráči na dotyku klepou, táhnou naprázdno, nebo na výkres nesáhnou, se rozhodne o úpravách pro telefon ve verzi 0.27.0.
+
+**Otevřené (nedělalo se, s důvodem):**
+
+- **4-01 jde projít bez pilířů levněji než most autora** (nález agenta při práci na editoru, neověřeno druhou sondou): dvoumetrový pahýl pilíře ze dvou dílů a ocelový sloup z jeho dříku pravidlem `pilir-pahyl` projde; takový most stojí 1 240 682 Kč a dostane rozpočtovou medaili (využití 0,907), most autora pro rozpočtovou stojí 1 292 577 Kč. Díra tam byla už dřív (dřík šlo vyrobit dvěma tahy), napojení na pilíř ji o jeden tah usnadňuje. Zavřít ji znamená změnit pravidlo návrhu a zvýšit `VERZE_ZEBRICKU`, tedy vynulovat žebříčky všech úrovní: rozhodne zadavatel.
+- **Mostovka s poli kratšími, než editor dělí** (1-02 rozpočet, 2-01 a 2-02 mistrovská, 2-05, 5-01 až 5-05, většina kapitoly 7), jedním tahem nevyjde; hráč ji musí kreslit po dílech podle obrysu. Test to u úrovní s pilíři hlídá seznamem.
+- **Kdo tlumič označí kliknutím bez nástroje Laděný tlumič**, smaže Delete pořád styčník i s pruty: styčník vybraný při kreslení je výběr konstrukce.
+- **Hlášení o rozpočtu při stavbě schová další tažení** (bylo tak i dřív); k tlačítku výměny se hráč vrátí přes zkoušku nanečisto. Poznámka „Zkouška nanečisto“ při přehrávání ustupuje větě záběru a varování o mezeře.
+- **Most, který se zřítí až poté, co provoz přejel** (1-03 se svislicemi z mostovky), podle pravidel obstál a dostane razítko; je to starší chování (průchod znamená, že všichni přešli), agent na ně narazil při zkouškách nanečisto.
+- Na dotyku musí prst trefit bod na pilíři do půl metru jako u každého styčníku; na telefonu bez přiblížení je to pár pixelů (patří k telefonní části 0.27.0).
+- Skutečný telefon, Firefox ani Safari se nezkoušely; jen Chromium v kontejneru.
 
 ## M19 — výsledek
 

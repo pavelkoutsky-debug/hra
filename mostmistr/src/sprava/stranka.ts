@@ -525,7 +525,7 @@ function vykresliSouhrn(odpoved: OdpovedSouhrnu): void {
         // Zkoušky a v závorce ty, které hra nepustila (z toho kvůli rozpočtu); za nimi hráči, kteří
         // při stavbě přelezli rozpočet, a kolik z nich použilo výměnu mostovky. Starší souhrn to nemá.
         bunka(
-          `${cislo(u.zkousek)}${u.zkousekOdmitnuto ? ` (+${u.zkousekOdmitnuto} nepuštěných, ${u.zkousekNadRozpocet ?? 0} rozpočet)` : ""}` +
+          `${cislo(u.zkousek)}${u.zkousekOdmitnuto ? ` (+${u.zkousekOdmitnuto} nepuštěných, ${u.zkousekNadRozpocet ?? 0} rozpočet${u.odmitnuti && Object.keys(u.odmitnuti).length > 0 ? `: ${vypis(u.odmitnuti)}` : ""})` : ""}` +
             (u.hracuNadRozpoctem || u.hracuSVymenou ? ` · nad rozpočtem ${u.hracuNadRozpoctem ?? 0} hráčů, výměna ${u.hracuSVymenou ?? 0}` : "") +
             // Nabídka tlačítka Dotáhnout k břehu a kolik hráčů ho použilo.
             (u.hracuSNabidkouDotazeni || u.hracuSDotazenim ? ` · k břehu: nabídka ${u.hracuSNabidkouDotazeni ?? 0} hráčů, dotáhlo ${u.hracuSDotazenim ?? 0}` : ""),
