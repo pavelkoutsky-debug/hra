@@ -16,9 +16,13 @@
 // z jednoho místa, a styčník na jiném místě, který má aspoň jeden prut ke stejnému sousedovi.
 // Z možných výkladů (posunul se, nebo ho hráč smazal a postavil jiný?) se bere ten s nejmenším
 // počtem změn, takže dva styčníky posunuté po sobě (druhý na místo prvního) jsou dvě změny.
+//
+// Kde je rozdělený pilíř, změna není: betonový pilíř je monolit a editor ho dělí sám, když na něj
+// hráč v nějaké výšce napojí prut nebo lano (`zjemniPilire`). Počítá se jen ten napojený prut.
 
 import { KATALOG, zdvihPistu } from "./katalog";
 import type { NavrhMostu, PrutNavrhu, StycnikNavrhu } from "./navrh";
+import { zjemniPilire } from "./pilire";
 
 export type ZmenaMostu =
   /** Prut, který v původním mostě nebyl (id v novém návrhu). */
@@ -259,8 +263,9 @@ function navrhniPosuny(vyklad: Vyklad, posudek: Posudek, pevne: ReadonlySet<stri
  * pruty, napínáky, a nakonec svary, zámky, závaží a tlumiče.
  */
 export function zmenyMostu(puvodni: NavrhMostu, novy: NavrhMostu): ZmenaMostu[] {
-  const stary = rozloz(puvodni);
-  const dnesni = rozloz(novy);
+  // Pilíře obou mostů rozdělené stejně: jinde rozdělený pilíř je pořád tentýž sloup.
+  const stary = rozloz(zjemniPilire(puvodni, novy));
+  const dnesni = rozloz(zjemniPilire(novy, puvodni));
   // Základní výklad: styčník, na jehož místě v novém mostě nějaký stojí, se nehnul.
   const zaklad: Vyklad = new Map();
   for (const misto of stary.stycniky.keys()) if (dnesni.stycniky.has(misto)) zaklad.set(misto, misto);

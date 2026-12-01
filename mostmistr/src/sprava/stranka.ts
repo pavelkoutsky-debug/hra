@@ -501,7 +501,10 @@ function vykresliSouhrn(odpoved: OdpovedSouhrnu): void {
     ? `Bez úrovně kampaně: ${pocet(b.hracu, "hráč", "hráči", "hráčů")} (nových ${b.novych}, na dotyku ${b.dotykovych}) · ` +
       `jen přehled ${b.jenPrehled} · pískoviště ${b.piskoviste} · komise ${b.komise} · list ${b.list} · zkušebna ${b.zkusebna} · ` +
       `okno Soukromí ${b.soukromi} · zpětná vazba ${b.vazba} · celá kampaň ${b.celaKampan ?? 0} · bez obrazovky ${b.bezObrazovky} · ` +
-      `na stránce něco udělali ${b.sAkci}, nic (robot náhledu nebo hned odešli) ${b.bezAkce}, neznámo ${b.hracu - b.sAkci - b.bezAkce}`
+      `na stránce něco udělali ${b.sAkci}, nic (robot náhledu nebo hned odešli) ${b.bezAkce}, neznámo ${b.hracu - b.sAkci - b.bezAkce}` +
+      // Od verze 0.26.0: co na přehledu zkusili a odkud přišli (starší souhrn to nemá).
+      ` · klik na zamčenou úroveň ${b.klikZamcena ?? 0}, klik naprázdno ${b.klikJinde ?? 0}, na přehledu ${b.sekundNaPrehledu ?? "—"} s (medián) · ` +
+      `ve vestavěném prohlížeči aplikace ${b.vAplikaci ?? 0} (ze všech hráčů ${souhrn.vAplikaci ?? 0})`
     : "";
   const telo = prvek<HTMLTableSectionElement>("#souhrn tbody");
   telo.replaceChildren(
@@ -522,15 +525,22 @@ function vykresliSouhrn(odpoved: OdpovedSouhrnu): void {
         // Zkoušky a v závorce ty, které hra nepustila (z toho kvůli rozpočtu); za nimi hráči, kteří
         // při stavbě přelezli rozpočet, a kolik z nich použilo výměnu mostovky. Starší souhrn to nemá.
         bunka(
-          `${cislo(u.zkousek)}${u.zkousekOdmitnuto ? ` (+${u.zkousekOdmitnuto} nepuštěných, ${u.zkousekNadRozpocet ?? 0} rozpočet)` : ""}` +
-            (u.hracuNadRozpoctem || u.hracuSVymenou ? ` · nad rozpočtem ${u.hracuNadRozpoctem ?? 0} hráčů, výměna ${u.hracuSVymenou ?? 0}` : ""),
+          `${cislo(u.zkousek)}${u.zkousekOdmitnuto ? ` (+${u.zkousekOdmitnuto} nepuštěných, ${u.zkousekNadRozpocet ?? 0} rozpočet${u.odmitnuti && Object.keys(u.odmitnuti).length > 0 ? `: ${vypis(u.odmitnuti)}` : ""})` : ""}` +
+            (u.hracuNadRozpoctem || u.hracuSVymenou ? ` · nad rozpočtem ${u.hracuNadRozpoctem ?? 0} hráčů, výměna ${u.hracuSVymenou ?? 0}` : "") +
+            // Nabídka tlačítka Dotáhnout k břehu a kolik hráčů ho použilo.
+            (u.hracuSNabidkouDotazeni || u.hracuSDotazenim ? ` · k břehu: nabídka ${u.hracuSNabidkouDotazeni ?? 0} hráčů, dotáhlo ${u.hracuSDotazenim ?? 0}` : ""),
           "cislo",
         ),
         bunka(cislo(u.pruchodu), "cislo"),
         bunka(cislo(u.hracuSPruchodem), "cislo"),
         bunka(cislo(u.hracuBezZkousky), "cislo"),
         bunka(`${u.hracuNaDotyku ?? 0} / ${u.hracuBezZkouskyNaDotyku ?? 0}`, "cislo"),
-        bunka(cislo(u.hracuBezPrutu ?? 0), "cislo"),
+        // Bez prutu a co ti hráči na výkresu zkusili: klepnutí, tah naprázdno, gesto, nic (od verze 0.26.0).
+        bunka(
+          cislo(u.hracuBezPrutu ?? 0) +
+            (u.bezPrutu && u.hracuBezPrutu ? ` (klep ${u.bezPrutu.tuknuti}, tah ${u.bezPrutu.tah}, gesto ${u.bezPrutu.gesto}, nic ${u.bezPrutu.nic})` : ""),
+          "cislo",
+        ),
         bunka(cislo(u.zkousekDoPruchodu, 1), "cislo"),
         bunka(cislo(u.minutDoPruchodu, 1), "cislo"),
         bunka(`${u.medaile.pruchod} / ${u.medaile.rozpocet} / ${u.medaile.mistrovska}`, "cislo"),
@@ -539,7 +549,7 @@ function vykresliSouhrn(odpoved: OdpovedSouhrnu): void {
         bunka(
           `${u.hracuSNapovedou ?? 0} / ${u.hracuSObrysem ?? 0}` +
             (u.hracuSRadou ? ` · rada ${u.hracuSRadou} (prošlo ${u.hracuSRadouPrusli ?? 0}, nápověda ${u.hracuNapovedaZRady ?? 0})` : "") +
-            (u.hracuSNahledem ? ` · náhled ${u.hracuSNahledem} (nápověda ${u.hracuNapovedaZNahledu ?? 0})` : ""),
+            (u.hracuSNahledem ? ` · náhled ${u.hracuSNahledem} (prošlo ${u.hracuSNahledemPrusli ?? 0}, nápověda ${u.hracuNapovedaZNahledu ?? 0})` : ""),
           "cislo",
         ),
         bunka(`${u.hracuDoZlomu ?? 0} / ${u.zkousekDoZlomu ?? 0}`, "cislo"),
@@ -548,7 +558,13 @@ function vykresliSouhrn(odpoved: OdpovedSouhrnu): void {
         // Značky o mostovce mimo trasu, které hra při stavbě ukázala (starší souhrn je nemá).
         bunka(`${vypis(u.selhani)}${u.znacky && Object.keys(u.znacky).length > 0 ? ` · značky při stavbě: ${vypis(u.znacky)}` : ""}`),
         // Za posuny: kolik hráčů si v první kapitole rozbalilo „Více“ v paletě.
-        bunka(`${u.hracuSPosunem ?? 0} / ${u.posunu ?? 0} (${u.posunuVic ?? 0} / ${u.posunuKlavesou ?? 0})${u.hracuSVice ? ` · Více ${u.hracuSVice}` : ""}`, "cislo"),
+        bunka(`${u.hracuSPosunem ?? 0} / ${u.posunu ?? 0} (${u.posunuVic ?? 0} / ${u.posunuKlavesou ?? 0})${u.hracuSVice ? ` · Více ${u.hracuSVice}` : ""}${u.vedlejsi && Object.keys(u.vedlejsi).length > 0 ? ` (${vypis(u.vedlejsi)})` : ""}`, "cislo"),
+        // Zkoušky nanečisto (most nad rozpočtem) a nabídky úspory; starší souhrn je nemá.
+        bunka(
+          `${u.zkousekNanecisto ?? 0} / ${u.hracuNanecisto ?? 0} (${u.hracuNanecistoPrusli ?? 0})` +
+            ` · ${u.hracuSNabidkouVymeny ?? 0} → ${u.hracuSVymenou ?? 0} · ${u.hracuSNabidkouZlevneni ?? 0} → ${u.hracuSeZlevnenim ?? 0}`,
+          "cislo",
+        ),
       );
       return radek;
     }),
@@ -557,6 +573,8 @@ function vykresliSouhrn(odpoved: OdpovedSouhrnu): void {
     souhrn.chyb === 0
       ? "Prohlížeče neohlásily žádnou chybu."
       : `Chyby ohlášené prohlížeči (${souhrn.chyb}): ${souhrn.chyby.map((c) => `${c.zprava} (${c.pocet}×)`).join(" · ")}.`;
+  // Chyby, které nejsou z kódu hry (vestavěné prohlížeče aplikací, cizí skripty bez podrobností).
+  if (souhrn.chybSumu) prvek("#souhrn-chyby").textContent += ` Mimo hru: ${souhrn.chybSumu}.`;
 }
 
 async function otevriSezeni(den: string, s: SezeniDne, radek: HTMLTableRowElement): Promise<void> {

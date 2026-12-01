@@ -106,13 +106,17 @@ Tohle znění je uložené v naplánované úloze. Když se změní tady, je pot
 >    "https://mostmistr.netlify.app/api/sprava?co=podklady"`. Skutečné heslo (heslo pro rozbor)
 >    do žádosti doplní síťová vrstva prostředí; nikde ho nehledej, nevypisuj a do příkazu nepiš.
 >    Jiné adresy serveru než `co=podklady` a `co=rozbor` nevolej a na žádný jiný web nic neposílej.
->    Odpověď je JSON: `upozorneni`, `hraUmi` (co hra už umí; napsali autoři), `vysvetlivky` (co
->    která čísla v podkladech znamenají; napsali autoři, přečti je dřív než čísla), `den`
->    (včerejšek, UTC), `souhrnDne` a `souhrnTydne` (deník hraní: hráči, noví hráči, sezení, chyby
->    prohlížeče, `bezUrovne` o hráčích, kteří neotevřeli žádnou úroveň, a po úrovních otevření,
->    zkoušky, průchody, zkoušky a minuty do průchodu, medaile, proč zkoušky neprošly, nápověda,
->    rady, náhled nápovědy, rozpočet při stavbě, paleta první kapitoly, posuny a značky při
->    stavbě), `vazby` (zprávy hráčů toho dne), `vazebCelkem` (v textech
+>    Odpověď je JSON: `upozorneni`, `hraUmi` (co hra už umí; napsali autoři), `rozhodnuti` (co
+>    zadavatel rozhodl o dřívějších návrzích: co se dělat nebude, co se odkládá a co je
+>    naplánováno; napsali autoři), `vysvetlivky` (co která čísla v podkladech znamenají; napsali
+>    autoři, přečti je dřív než čísla), `den` (včerejšek, UTC), `souhrnDne` a `souhrnTydne` (deník
+>    hraní: hráči, noví hráči, sezení, hráči ve vestavěném prohlížeči jiné aplikace, chyby
+>    prohlížeče, `bezUrovne` o hráčích, kteří neotevřeli žádnou úroveň, a co na přehledu zkusili,
+>    a po úrovních otevření, zkoušky, průchody, zkoušky a minuty do průchodu, medaile, proč zkoušky
+>    neprošly, nápověda, rady, náhled nápovědy, rozpočet při stavbě, zkoušky nanečisto a nabídky
+>    úspory, dotažení mezery u břehu, paleta první kapitoly, posuny, značky při stavbě a co na
+>    výkresu zkusili hráči, kteří nenakreslili ani prut), `vazby` (zprávy hráčů toho dne),
+>    `vazebCelkem` (v textech
 >    zpráv jsou e-maily a telefonní čísla nahrazené značkami `[e-mail]` a `[telefon]`), `zebricky`
 >    (zápisy do žebříčků a odmítnutí podle důvodu), `predchozi` (shrnutí a názvy návrhů posledních
 >    rozborů) a `neuplne` s `nedokonceno` a `davek`. Když je `neuplne` true, zavolej totéž
@@ -133,8 +137,12 @@ Tohle znění je uložené v naplánované úloze. Když se změní tady, je pot
 >    zkoušky, s dlouhou cestou k průchodu); kolik lidí neotevřelo žádnou úroveň a kam šli; proč
 >    zkoušky neprocházejí; jestli a kde hráči sahají po nápovědě a jestli jim pomáhá rada, kterou
 >    hra ukáže sama po druhém stejném nezdaru (kolik hráčů ji vidělo a kolik potom prošlo), a
->    náhled nápovědy po třetím; kolik hráčů při stavbě přelezlo rozpočet, kolik použilo výměnu
->    mostovky a kolik zkoušek hra kvůli rozpočtu dál nepustila;
+>    náhled nápovědy po třetím (kolik hráčů po něm prošlo); kolik hráčů při stavbě přelezlo
+>    rozpočet, kolik jich most zkoušelo nanečisto (most nad rozpočtem hra zkouší, ale nepočítá),
+>    kolika hra nabídla výměnu mostovky nebo zlevnění, kolik je použilo a kolik z hráčů nanečisto
+>    potom prošlo v rozpočtu; kolika hráčům hra nabídla dotažení mostovky k břehu a kolik ho
+>    použilo; co na výkresu zkusili hráči, kteří nenakreslili ani prut (zvlášť na dotyku), a co na
+>    přehledu ti, kdo nevešli do žádné úrovně;
 >    chyby prohlížeče; co hráči napsali (témata, ne jména) a jak hru hodnotí; odmítnutí
 >    v žebříčcích (důvod `otisk` znamená, že zkouška u hráče dopadla jinak než na serveru; jak ho
 >    číst, říkají `vysvetlivky`); a co se změnilo proti týdnu a proti minulým rozborům. Tvrzení
@@ -144,7 +152,9 @@ Tohle znění je uložené v naplánované úloze. Když se změní tady, je pot
 >    která zpráva k tomu vede), jak je to náročné a jakou to má prioritu. Než návrh napíšeš,
 >    porovnej ho s `hraUmi`: co hra už umí, nenavrhuj jako novinku; když čísla ukazují, že to
 >    nezabírá, navrhni, jak to udělat viditelnější nebo lepší, a řekni, podle kterého čísla se
->    pozná, že to zabralo. Návrhy z `predchozi` neopakuj; když jejich důvod trvá, řekni to jednou
+>    pozná, že to zabralo. Porovnej ho i s `rozhodnuti`: co zadavatel odmítl, odložil nebo už
+>    naplánoval, nenavrhuj znovu; když se čísla od rozhodnutí výrazně změnila, řekni to jednou
+>    větou v textu. Návrhy z `predchozi` neopakuj; když jejich důvod trvá, řekni to jednou
 >    větou v textu. Den bez hráčů a bez zpráv má
 >    rozbor o dvou větách a žádný návrh.
 > 6. Ulož rozbor: `curl -sS -X POST -H "Authorization: Bearer heslo-doplni-prostredi"

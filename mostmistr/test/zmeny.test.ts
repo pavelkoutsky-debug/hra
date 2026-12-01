@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Kreslic } from "../src/data/kreslic";
 import type { NavrhMostu } from "../src/data/navrh";
 import { zmenyMostu } from "../src/data/zmeny";
-import { nastavLadenyTlumic, nastavPredpeti, nastavSvar, nastavZamek, nastavZavazi, nastavZdvih, posunStycnik, pridejPrut, smaz, zmenPrvek } from "../src/editor/upravy";
+import { napojNaPilir, nastavLadenyTlumic, nastavPredpeti, nastavSvar, nastavZamek, nastavZavazi, nastavZdvih, posunStycnik, pridejNapojenyPrut, pridejPrut, smaz, zmenPrvek } from "../src/editor/upravy";
 import { zdvihPistu } from "../src/data/katalog";
 import { RESENI } from "../urovne/reseni";
 
@@ -231,5 +231,27 @@ describe("změny mezi dvěma návrhy mostu", () => {
     const jinak = stav([0, 8]);
     const prehazeny: NavrhMostu = { ...jinak, pruty: [...jinak.pruty].reverse().map((p, i) => ({ ...p, id: 50 + i })) };
     expect(druhy(zmenyMostu(nizko, prehazeny))).toEqual(["prut-prepojen"]);
+  });
+
+  it("jinde rozdělený pilíř změna není: lano napojené na dřík pylonu je jedna změna, ne čtyři", () => {
+    // Zavěšený most 4-03 pro průchod: pylon −10→0 a 0→14 m. Editor pilíř rozdělí tam, kde na něj
+    // hráč napojí prut; betonový pilíř je monolit, díly v přímce jsou pořád jeden sloup.
+    const zaveseny = RESENI["4-03"]!.pruchod;
+    const deleny = napojNaPilir(napojNaPilir(zaveseny, { x: 24, y: 7 }), { x: 24, y: -5 });
+    expect(deleny.pruty).toHaveLength(zaveseny.pruty.length + 2);
+    expect(zmenyMostu(zaveseny, deleny)).toEqual([]);
+    expect(zmenyMostu(deleny, zaveseny)).toEqual([]);
+    // Lano z dříku ve výšce 9 m do styčníku mostovky: přibyl jeden prut.
+    const sLanem = pridejNapojenyPrut(zaveseny, { x: 24, y: 9 }, { x: 12, y: 0 }, "lano");
+    expect(sLanem.pruty).toHaveLength(zaveseny.pruty.length + 2);
+    const lano = sLanem.pruty.find((p) => p.prvek === "lano" && !zaveseny.pruty.some((q) => q.id === p.id))!;
+    expect(zmenyMostu(zaveseny, sLanem)).toEqual([{ druh: "prut-pridan", prut: lano.id }]);
+    // A zpátky: odebrané lano je jedna změna, i když po něm v pilíři zůstal styčník navíc.
+    expect(druhy(zmenyMostu(sLanem, zaveseny))).toEqual(["prut-odebran"]);
+    // Pilíř opravdu zkrácený změna je: horní díl rozděleného pylonu (7→14 m) pryč i s lany z hlavy.
+    const hlava = deleny.stycniky.find((st) => st.x === 24 && st.y === 14)!;
+    const horni = deleny.pruty.find((p) => p.prvek === "pilir" && (p.a === hlava.id || p.b === hlava.id))!;
+    const zkraceny = smaz(deleny, new Set([horni.id]), new Set([hlava.id]));
+    expect(druhy(zmenyMostu(zaveseny, zkraceny))).toContain("prut-odebran");
   });
 });

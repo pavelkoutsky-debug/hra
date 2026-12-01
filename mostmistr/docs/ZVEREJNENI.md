@@ -36,6 +36,17 @@ v paletě, části okna zadání, „Celá kampaň“ v přehledu), že při sta
 výměnu mostovky, a že mu hra ukázala náhled nápovědy; text `soukromi.denik` to jmenuje
 („které úrovně, obrazovky a nabídky otevřeš… které rady a nápovědy ti hra ukázala“).
 
+**Verze 0.26.0 (M20, 1. 12. 2026): zkouška nanečisto a doměření, záznam nese víc údajů.** Most
+dražší než rozpočet úrovně jde zkoušet nanečisto; záznam u výsledku zkoušky nese, o kolik korun
+byl dražší, a nově i to, že hra hráči nabídla úsporu jedním tlačítkem (výměnu mostovky mimo cestu
+nebo zlevnění po zkoušce) nebo dotažení mostovky k břehu a že je provedl. K tomu doměření podle
+rozborů prvního týdne: marné pokusy o kreslení na začátku stavby (klepnutí bez tažení, tah, ze
+kterého nic nevzniklo, gesto dvěma prsty), nástroj použitý pod „Více“, kliknutí na přehledu mimo
+odkazy (na zamčenou úroveň, do prázdna), čas na přehledu a jedno ano nebo ne o tom, jestli hra
+běží ve vestavěném prohlížeči jiné aplikace (pozná se z řetězce prohlížeče; ten se neposílá).
+Pořád čísla a krátké kódy; text `soukromi.denik` to jmenuje („které rady, nápovědy a nabídky
+zlevnění mostu ti hra ukázala… a jestli hra běží v okně jiné aplikace“).
+
 ## Před zveřejněním (Netlify)
 
 1. **Hesla** (Project configuration → Environment variables, rozsah Functions):

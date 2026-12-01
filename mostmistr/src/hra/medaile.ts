@@ -78,7 +78,12 @@ export interface ProcMedaile {
  * řádky výsledku: hráč nemusí čísla porovnávat sám.
  */
 export function procNeziskal(uroven: Uroven, v: VysledekZkousky): ProcMedaile {
-  const pruchod = v.medaile.pruchod ? null : t("medaile.proc.pruchod");
+  // Most, který nanečisto obstál, neprošel jen proto, že je dražší než rozpočet úrovně.
+  const pruchod = v.medaile.pruchod
+    ? null
+    : v.nadRozpoctem?.obstal
+      ? t("medaile.proc.nadRozpoctem", { castka: koruny(v.nadRozpoctem.oKolik) })
+      : t("medaile.proc.pruchod");
   let rozpocet: string | null = null;
   if (!v.medaile.rozpocet && uroven.inzenyrskyRozpocet !== null) {
     if (!v.medaile.pruchod) rozpocet = t("medaile.proc.nejdrivPruchod");
@@ -131,10 +136,12 @@ function radky(uroven: Uroven, medaile: Readonly<Medaile>): RadekMedaile[] {
   const zaklad = lide
     ? t("medaile.pruchod.podminkaSKmitanim", { limit: cislo(MEZE_KOMFORTU[uroven.nejhorsiKomfort - 1]!, 1) })
     : t("medaile.pruchod.podminka");
+  const casti = [zaklad];
   // Úroveň, která hlídá průhyb mostovky, to musí říct tam, kde říká ostatní podmínky průchodu.
-  const pruchod =
-    uroven.nejvetsiPruhyb !== null ? `${zaklad}; ${t("medaile.pruchod.pruhyb", { mm: cislo(1000 * uroven.nejvetsiPruhyb, 0) })}` : zaklad;
-  const seznam: RadekMedaile[] = [{ nazev: "medaile.pruchod", podminka: pruchod, ziskana: medaile.pruchod }];
+  if (uroven.nejvetsiPruhyb !== null) casti.push(t("medaile.pruchod.pruhyb", { mm: cislo(1000 * uroven.nejvetsiPruhyb, 0) }));
+  // Totéž rozpočet úrovně: dražší most zkouškou projde jen nanečisto a průchod se mu nepočítá.
+  if (uroven.rozpocet !== null) casti.push(t("medaile.pruchod.rozpocet", { castka: koruny(uroven.rozpocet) }));
+  const seznam: RadekMedaile[] = [{ nazev: "medaile.pruchod", podminka: casti.join("; "), ziskana: medaile.pruchod }];
   if (uroven.inzenyrskyRozpocet !== null) {
     seznam.push({
       nazev: "medaile.rozpocet",

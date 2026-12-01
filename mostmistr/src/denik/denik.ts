@@ -49,6 +49,8 @@ export interface ProstrediDeniku {
   jazyk: string;
   okno: [number, number];
   dotyk: boolean;
+  /** Hra běží ve vestavěném prohlížeči jiné aplikace; bez údaje se do deníku nic nezapíše. */
+  aplikace?: boolean;
 }
 
 export const ADRESA_DENIKU = "/api/denik";
@@ -136,7 +138,7 @@ export class Denik {
       this.#pis(p.sezeni, KLIC_PORADI, "0");
       // `akce`: tahle hra zapisuje první akci hráče na každé stránce (`stranka.akce`); souhrn
       // podle toho pozná, u koho chybějící akce znamená, že na stránce nic neudělal.
-      this.zapis("sezeni.start", { navrat: this.navrat, akce: true });
+      this.zapis("sezeni.start", { navrat: this.navrat, akce: true, ...(p.aplikace === undefined ? {} : { aplikace: p.aplikace }) });
     }
   }
 

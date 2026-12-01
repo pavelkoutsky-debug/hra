@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 import { Kreslic } from "../src/data/kreslic";
 import { KATALOG } from "../src/data/katalog";
 import { cenaNavrhu } from "../src/data/cena";
-import { konecTahuMostovky, levnejsiPrut, mostovkaMimoTrasy, mostovkaVypadaHotove, mostovkaZaBrehem, prutyMostovkyMimoTrasy, rozborMezery, vymenaMostovky } from "../src/data/mezery";
-import { mezeryTras } from "../src/data/navrh";
+import { dotazeniKBrehu, konecTahuMostovky, levnejsiPrut, mezeraUBrehuStojiZaRec, mostovkaMimoTrasy, mostovkaVypadaHotove, mostovkaZaBrehem, prutyMostovkyMimoTrasy, rozborMezery, vymenaMostovky } from "../src/data/mezery";
+import { mezeryTras, zkontrolujNavrh } from "../src/data/navrh";
+import { Editor } from "../src/editor/editor";
 import type { Uroven } from "../src/data/uroven";
 import { nactiKampan } from "../urovne/index";
 import { RESENI } from "../urovne/reseni";
@@ -187,5 +188,151 @@ describe("rozbor mezery v mostovce", () => {
         expect(rozborMezery(navrh, u), u.id).toBeNull();
       }
     }
+  });
+});
+
+describe("dotažení mostovky k břehu jedním tlačítkem (110 zkoušek za týden skončilo mezerou u břehu)", () => {
+  it("nabídne úsek od volného konce mostovky ke kraji břehu, prvkem sousedního dílu; u obou břehů oba", () => {
+    // 1-02 (trasa 0 až 12 m): mostovka 0 → 8 m, k pravému břehu chybí 4 m.
+    const vpravo = most([[D, [0, 0], [4, 0]], [D, [4, 0], [8, 0]]]);
+    expect(rozborMezery(vpravo, cyklostezka)).toMatchObject({ druh: "breh" });
+    expect(dotazeniKBrehu(vpravo, cyklostezka)).toEqual([{ od: { x: 8, y: 0 }, k: { x: 12, y: 0 }, prvek: D, metru: 4 }]);
+    // Mostovka jen uprostřed (z podpěr z kotev by ji hráč takhle nenakreslil, Import ano): oba břehy.
+    const uprostred = most([[D, [3, 0], [7, 0]], [D, [7, 0], [9, 0]]]);
+    expect(dotazeniKBrehu(uprostred, cyklostezka)).toEqual([
+      { od: { x: 3, y: 0 }, k: { x: 0, y: 0 }, prvek: D, metru: 3 },
+      { od: { x: 9, y: 0 }, k: { x: 12, y: 0 }, prvek: D, metru: 3 },
+    ]);
+    // Kolejiště se dotahuje kolejištěm: prvek se bere ze sousedního dílu.
+    const trat = uroven("6-01");
+    const t = trat.trasy[0]!;
+    const kolej = most([["kolejiste", [t.zacatek.x, t.zacatek.y], [t.zacatek.x + 6, t.zacatek.y]]], "6-01");
+    expect(dotazeniKBrehu(kolej, trat)).toEqual([{ od: { x: t.zacatek.x + 6, y: t.zacatek.y }, k: { x: t.konec.x, y: t.konec.y }, prvek: "kolejiste", metru: t.konec.x - t.zacatek.x - 6 }]);
+  });
+
+  it("nic nenabídne: mostovka od břehu k břehu, žádná mostovka, díra uprostřed, přesah a mostovka mimo trasu", () => {
+    expect(dotazeniKBrehu(most([[D, [0, 0], [4, 0]], [D, [4, 0], [8, 0]], [D, [8, 0], [12, 0]]]), cyklostezka)).toEqual([]);
+    expect(dotazeniKBrehu(most([[L, [0, 0], [3, 2]]]), cyklostezka)).toEqual([]);
+    // Díra uprostřed není u břehu: chybí kus mezi dvěma díly, ten si hráč dokreslí sám.
+    expect(dotazeniKBrehu(most([[D, [0, 0], [4, 0]], [D, [8, 0], [12, 0]]]), cyklostezka)).toEqual([]);
+    // Přesah (díl přes kraj břehu bez styčníku) a mostovka po svahu mimo trasu: nechybí díl, ale
+    // styčník nebo trasa; dotažení by přes ně položilo druhou mostovku.
+    const presah = most([[D, [0, 0], [4, 0]], [D, [4, 0], [8, 0]], [D, [8, 0], [13, 0]]]);
+    expect(rozborMezery(presah, cyklostezka)).toMatchObject({ druh: "presah" });
+    expect(dotazeniKBrehu(presah, cyklostezka)).toEqual([]);
+    const poSvahu = most([[D, [0, 0], [4, 0]], [D, [4, 0], [8, 0]], [D, [8, 0], [12, -2]]]);
+    expect(rozborMezery(poSvahu, cyklostezka)).toMatchObject({ druh: "mimo-trasu" });
+    expect(dotazeniKBrehu(poSvahu, cyklostezka)).toEqual([]);
+    // Mosty autora nic k dotažení nemají.
+    for (const u of kampan) for (const jmeno of ["pruchod", "rozpocet", "mistrovska"] as const) expect(dotazeniKBrehu(RESENI[u.id]![jmeno], u), `${u.id} ${jmeno}`).toEqual([]);
+  });
+
+  it("editor díly položí jako tah: dělení podle největší délky, jeden krok Zpět, prvek v ruce i výběr zůstávají", () => {
+    // 1-03 (16 m, mostovka nejvýš 4 m): mostovka 0 → 4 m, k pravému břehu chybí 12 m: tři díly.
+    const silnice = uroven("1-03");
+    const navrh = most([[D, [0, 0], [4, 0]], [L, [0, 0], [4, 3]]], "1-03");
+    const e = new Editor(silnice, navrh);
+    e.zvolPrvek(L);
+    e.vyberJenPrut(1);
+    const useky = dotazeniKBrehu(e.navrh, silnice);
+    expect(useky).toEqual([{ od: { x: 4, y: 0 }, k: { x: 16, y: 0 }, prvek: D, metru: 12 }]);
+    // Nanečisto se nic nezmění; hra podle toho tlačítko nabídne.
+    expect(e.dotahniMostovku(useky, true)).toEqual({ useku: 1, dilu: 3, metru: 12 });
+    expect(e.navrh).toBe(navrh);
+    expect(e.lzeZpet).toBe(false);
+    expect(e.dotahniMostovku(useky)).toEqual({ useku: 1, dilu: 3, metru: 12 });
+    expect(e.navrh.pruty.map((p) => p.prvek)).toEqual([D, L, D, D, D]);
+    expect(e.navrh.stycniky.filter((st) => st.y === 0).map((st) => st.x).sort((p, q) => p - q)).toEqual([0, 4, 8, 12, 16]);
+    expect(mezeryTras(e.navrh, silnice)).toEqual([]);
+    expect(zkontrolujNavrh(e.navrh, silnice).filter((p) => p.druh !== "nad-rozpocet")).toEqual([]);
+    expect(e.posledniAkce).toBe("dotazeni");
+    expect(e.prvek).toBe(L);
+    expect([...e.vybranePruty]).toEqual([1]);
+    // Dotaženo: podruhé už není co.
+    expect(dotazeniKBrehu(e.navrh, silnice)).toEqual([]);
+    e.zpet();
+    expect(e.navrh).toBe(navrh);
+    expect(e.lzeZpet).toBe(false);
+  });
+
+  it("úsek, který pravidla úrovně nedovolí, vynechá: tlačítko se pak nenabízí", () => {
+    // Údolí 1-02 se zakázanou zónou přes pravý konec cesty: mostovka tam vést nesmí.
+    const seZonou: Uroven = { ...cyklostezka, zakazaneZony: [{ xMin: 9, xMax: 11, yMin: -1, yMax: 1 }] };
+    const navrh = most([[D, [0, 0], [4, 0]], [D, [4, 0], [8, 0]]]);
+    const e = new Editor(seZonou, navrh);
+    const useky = dotazeniKBrehu(navrh, seZonou);
+    expect(useky).toHaveLength(1);
+    expect(e.dotahniMostovku(useky, true)).toEqual({ useku: 0, dilu: 0, metru: 0 });
+    expect(e.dotahniMostovku(useky)).toEqual({ useku: 0, dilu: 0, metru: 0 });
+    expect(e.navrh).toBe(navrh);
+    expect(e.lzeZpet).toBe(false);
+    // Na druhé straně (mostovka 4 → 12 m) zóna nevadí: dotáhne se jen levý břeh.
+    const vlevo = most([[D, [4, 0], [8, 0]], [D, [8, 0], [12, 0]]]);
+    const l = new Editor(cyklostezka, vlevo);
+    expect(l.dotahniMostovku(dotazeniKBrehu(vlevo, cyklostezka))).toEqual({ useku: 1, dilu: 1, metru: 4 });
+    expect(mezeryTras(l.navrh, cyklostezka)).toEqual([]);
+  });
+});
+
+describe("mezera u břehu při stavbě: značka dřív, než ji ukáže zkouška (hraní 1-02 a 1-03)", () => {
+  const D4: Prut[] = [[D, [0, 0], [4, 0]]];
+  const D8: Prut[] = [...D4, [D, [4, 0], [8, 0]]];
+  const vzpera1: Prut = [L, [2, -3], [4, 0]];
+  const vzpera2: Prut = [L, [10, -3], [8, 0]];
+
+  it("chybí nejvýš jeden díl: ozve se po prvním jiném prutu, nebo když výkres chvíli stojí", () => {
+    // 1-02, mostovka 0–8 m z 12 (chybí čtyřmetrový díl): uprostřed kreslení mostovky mlčí.
+    expect(mezeraUBrehuStojiZaRec(most(D8), cyklostezka, false)).toBe(false);
+    expect(mezeraUBrehuStojiZaRec(most(D8), cyklostezka, true)).toBe(true);
+    // Se vzpěrami (hráč staví něco jiného) hned.
+    expect(mezeraUBrehuStojiZaRec(most([...D8, vzpera1]), cyklostezka, false)).toBe(true);
+    expect(mezeraUBrehuStojiZaRec(most([...D8, vzpera1, vzpera2]), cyklostezka, false)).toBe(true);
+    // Vzpěry napřed a mostovka po nich: poslední prut je mostovka, čeká se na klid.
+    expect(mezeraUBrehuStojiZaRec(most([vzpera1, vzpera2, ...D8]), cyklostezka, false)).toBe(false);
+    expect(mezeraUBrehuStojiZaRec(most([vzpera1, vzpera2, ...D8]), cyklostezka, true)).toBe(true);
+    // Mostovka 0–11 m (chybí metr) a 1-03 s mostovkou 0–12 m z 16.
+    expect(mezeraUBrehuStojiZaRec(most([...D8, [D, [8, 0], [11, 0]]]), cyklostezka, true)).toBe(true);
+    const auto = most([...D8, [D, [8, 0], [12, 0]]], "1-03");
+    expect(mezeraUBrehuStojiZaRec(auto, uroven("1-03"), false)).toBe(false);
+    expect(mezeraUBrehuStojiZaRec(auto, uroven("1-03"), true)).toBe(true);
+    // Mezera u levého břehu (díly 12→8→4) stejně.
+    const zprava = most([[D, [12, 0], [8, 0]], [D, [8, 0], [4, 0]], vzpera1]);
+    expect(rozborMezery(zprava, cyklostezka)).toMatchObject({ druh: "breh", mezera: { od: 0, do: 4 } });
+    expect(mezeraUBrehuStojiZaRec(zprava, cyklostezka, false)).toBe(true);
+  });
+
+  it("chybí víc dílů: mlčí, dokud hráč nepoloží dvakrát tolik jiných prutů (mostovku zjevně opustil)", () => {
+    // 1-02, mostovka 0–4 m: chybí 8 m, dva díly. Klid ani tři vzpěry nestačí, čtyři ano.
+    expect(mezeraUBrehuStojiZaRec(most(D4), cyklostezka, true)).toBe(false);
+    const jine: Prut[] = [vzpera1, [L, [2, -3], [0, 0]], [L, [4, 0], [4, 3]], [L, [0, 0], [4, 3]]];
+    expect(mezeraUBrehuStojiZaRec(most([...D4, ...jine.slice(0, 3)]), cyklostezka, true)).toBe(false);
+    expect(mezeraUBrehuStojiZaRec(most([...D4, ...jine]), cyklostezka, false)).toBe(true);
+    // Jakmile hráč v mostovce pokračuje, značka zase mizí (poslední prut je mostovka, chybí díl).
+    expect(mezeraUBrehuStojiZaRec(most([...D4, ...jine, [D, [4, 0], [8, 0]]]), cyklostezka, false)).toBe(false);
+  });
+
+  it("neozve se: žádná mostovka, díra uprostřed, přesah, mostovka mimo trasu a most od břehu k břehu", () => {
+    expect(mezeraUBrehuStojiZaRec(most([vzpera1, vzpera2]), cyklostezka, true)).toBe(false);
+    expect(mezeraUBrehuStojiZaRec(most([[D, [0, 0], [4, 0]], [D, [8, 0], [12, 0]], vzpera1, vzpera2]), cyklostezka, true)).toBe(false);
+    expect(mezeraUBrehuStojiZaRec(most([[D, [0, 0], [4, 0]], [D, [4, 0], [8, 0]], [D, [8, 0], [13, 0]], vzpera1]), cyklostezka, true)).toBe(false);
+    expect(mezeraUBrehuStojiZaRec(most([[D, [0, 0], [4, 0]], [D, [4, 0], [8, 0]], [D, [8, 0], [12, 0]], vzpera1]), cyklostezka, true)).toBe(false);
+  });
+
+  it("žádný most autora značku nedostane, hotový ani stavěný prut po prutu v pořadí návrhu", () => {
+    const sKrokem: string[] = [];
+    for (const u of kampan) {
+      for (const jmeno of ["pruchod", "rozpocet", "mistrovska"] as const) {
+        const navrh = RESENI[u.id]![jmeno];
+        expect(mezeraUBrehuStojiZaRec(navrh, u, true), `${u.id} ${jmeno}`).toBe(false);
+        for (let n = 1; n < navrh.pruty.length; n++) {
+          const pruty = navrh.pruty.slice(0, n);
+          const cast = { ...navrh, pruty, stycniky: navrh.stycniky.filter((s) => pruty.some((p) => p.a === s.id || p.b === s.id)) };
+          if (mezeraUBrehuStojiZaRec(cast, u, false)) sKrokem.push(`${u.id} ${jmeno} ${n}`);
+        }
+      }
+    }
+    // Jen dvoukřídlý most 7-02: po mostovce prvního křídla (chybí dva díly) má autor píst a čtyři
+    // pruty příhrady, než začne druhé křídlo. Kdo staví křídlo po křídle, značku na chvíli uvidí.
+    expect(sKrokem).toEqual(["7-02 pruchod 7", "7-02 pruchod 8"]);
   });
 });

@@ -468,7 +468,7 @@ export class Zkouska {
     zavazi.push(...this.#zavaziTlumicu);
     this.#prutyPistu = stavba.pisty.map((p) => p.prut);
     this.#kresleni = { mostovka: this.trasyMostovky, skryte, zavazi, pisty: this.#prutyPistu };
-    this.#obalka = navrh.pruty.map(() => ({ vyuziti: 0, zpusob: ZPUSOB_ZADNY, cas: 0, osova: 0, moment: 0, velicina: 0, unosnost: 0 }));
+    this.#obalka = navrh.pruty.map(() => ({ vyuziti: 0, zpusob: ZPUSOB_ZADNY, cas: 0, osova: 0, moment: 0, velicina: 0, unosnost: 0, tlak: 0 }));
     this.#obalkaKlidu = this.#namahaniVKlidu(tiha);
     this.#reakce = [];
     for (let i = 0; i < stavba.stycnikuNavrhu; i++) {
@@ -1030,7 +1030,7 @@ export class Zkouska {
    */
   #namahaniVKlidu(tiha: number): ObalkaPrutu[] {
     const s = this.simulace.soustava;
-    const klid: ObalkaPrutu[] = this.#obalka.map(() => ({ vyuziti: 0, zpusob: ZPUSOB_ZADNY, cas: 0, osova: 0, moment: 0, velicina: 0, unosnost: 0 }));
+    const klid: ObalkaPrutu[] = this.#obalka.map(() => ({ vyuziti: 0, zpusob: ZPUSOB_ZADNY, cas: 0, osova: 0, moment: 0, velicina: 0, unosnost: 0, tlak: 0 }));
     if (this.bezRovnovahy) return klid;
     const vyuziti = s.vyuziti.slice();
     const zpusob = s.zpusob.slice();
@@ -1048,6 +1048,7 @@ export class Zkouska {
       zaznam.moment = sily.moment;
       zaznam.velicina = rozhoduje.velicina;
       zaznam.unosnost = rozhoduje.unosnost;
+      zaznam.tlak = sily.osova < 0 ? -sily.osova : 0;
     }
     s.vyuziti.set(vyuziti);
     s.zpusob.set(zpusob);
@@ -1084,6 +1085,8 @@ export class Zkouska {
       if (prut < 0 || s.utrzeny[e] === 1) continue;
       const obalka = this.#obalka[prut];
       const vyuziti = s.vyuziti[e]!;
+      // Největší tlak za zkoušku se pamatuje zvlášť: nemusí nastat ve chvíli největšího využití.
+      if (obalka && -s.osovaSila[e]! > obalka.tlak) obalka.tlak = -s.osovaSila[e]!;
       if (obalka && vyuziti > obalka.vyuziti) {
         obalka.vyuziti = vyuziti;
         obalka.zpusob = s.zpusob[e]!;
@@ -1227,7 +1230,7 @@ export class Zkouska {
             prekroceno: this.#pruhyb.prekroceno >= 0 ? this.#pruhyb.prekroceno : null,
           }
         : null;
-    const pruchod =
+    const obstal =
       (pruhyb === null || pruhyb.prekroceno === null) &&
       !rozpad &&
       spadlo === 0 &&
@@ -1237,6 +1240,12 @@ export class Zkouska {
       pohybVPoradku &&
       !mezera &&
       !opreno;
+    const zkouska = this.#brnknuty < 0 && this.#budic === null && this.#zlom === null;
+    // Zkouška nanečisto: most dražší než rozpočet úrovně se zkouší, ale za prošlý neplatí nikde
+    // (postup, medaile, rekordy, paměť prošlých mostů, žebříček). Výsledek nese, o kolik je
+    // dražší a jestli by jinak obstál; hra podle toho nabídne zlevnění. Pokusy rozpočet nehodnotí.
+    const nadRozpoctem = zkouska && uroven.rozpocet !== null && cena > uroven.rozpocet ? { oKolik: cena - uroven.rozpocet, obstal } : null;
+    const pruchod = obstal && nadRozpoctem === null;
     const bonus = uroven.mistrovska;
     // Brnknutí je pokus, ne zkouška: medaile se neudělují. Frekvence je ta, na které se styčník
     // vychyloval nejvíc. Počítat obraty pohybu nestačí: kde kmitá víc tvarů najednou (most
@@ -1245,7 +1254,6 @@ export class Zkouska {
     if (this.#brnknuty >= 0) {
       frekvenceKmitani = frekvenceVolnehoKmitani(this.#casyBrnknuti, this.#polohyBrnknuti, BRNKNUTI_OD, BRNKNUTI_DO);
     }
-    const zkouska = this.#brnknuty < 0 && this.#budic === null && this.#zlom === null;
     let zlom: VysledekZlomu | null = null;
     if (this.#zlom) {
       // Most, který nemá klidovou polohu, neunesl nic. Ten, který vydržel až do konce, unesl
@@ -1289,6 +1297,7 @@ export class Zkouska {
     };
     return {
       pruchod,
+      nadRozpoctem,
       ucastniku,
       prejelo,
       spadlo,

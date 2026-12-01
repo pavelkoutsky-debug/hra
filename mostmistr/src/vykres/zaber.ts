@@ -4,6 +4,7 @@
 
 import type { Bod } from "../data/geometrie";
 import { BARVY, PISMO } from "./barvy";
+import type { MistoPopisku } from "./cisla";
 import { svetNaObraz, type Kamera, type Rozmer } from "./kamera";
 
 type Kontext = CanvasRenderingContext2D;
@@ -93,7 +94,7 @@ function zalom(ctx: Kontext, text: string, sirka: number): string[] {
 /** Nejširší popisek značky na výkresu (px): delší text se láme. */
 const NEJSIRSI_POPISEK = 430;
 
-function nakresliPopisek(ctx: Kontext, rozmer: Rozmer, stred: Bod, polomer: number, popis: string, rada: string, vrch = 0, radejiDole = false): void {
+function nakresliPopisek(ctx: Kontext, rozmer: Rozmer, stred: Bod, polomer: number, popis: string, rada: string, vrch = 0, radejiDole = false): MistoPopisku {
   // Dlouhá rada se láme do sloupce: řádek přes celou šířku výkresu by zakryl pás mostu pod sebou.
   const nejvic = Math.max(120, Math.min(NEJSIRSI_POPISEK, rozmer.sirka - 36));
   ctx.font = `bold 13px ${PISMO}`;
@@ -131,15 +132,17 @@ function nakresliPopisek(ctx: Kontext, rozmer: Rozmer, stred: Bod, polomer: numb
   ctx.fillStyle = BARVY.popisek;
   ctx.font = `11px ${PISMO}`;
   radkyRady.forEach((r, i) => ctx.fillText(r, x + 10, y + 14 + 18 * radkyPopisu.length + 15 * i));
+  return { x: x + sirka / 2, y: y + vyska / 2, sirka, vyska };
 }
 
 /**
  * Značka při stavbě: tady by se most složil. Čárkovaný kroužek kolem styčníku a popisek
  * s důvodem; nic neztmavuje, hráč pod ní dál staví. `popisekDole` ho dá pod značku: tam, kde
  * se opravuje stavbou nad mostovkou, by popisek nahoře zakryl místo, kam hráč potřebuje kreslit
- * (na telefonu ležel přes vrchol trojúhelníku v 1-01).
+ * (na telefonu ležel přes vrchol trojúhelníku v 1-01). Vrací místa, která značka na plátně
+ * zabrala (popisek a kroužek): cenovky nejdražších prutů se jim vyhnou.
  */
-export function nakresliSlozeni(ctx: Kontext, kamera: Kamera, rozmer: Rozmer, misto: Bod, popis: string, rada: string, popisekDole = false): void {
+export function nakresliSlozeni(ctx: Kontext, kamera: Kamera, rozmer: Rozmer, misto: Bod, popis: string, rada: string, popisekDole = false): MistoPopisku[] {
   const stred = svetNaObraz(kamera, rozmer, misto);
   const polomer = 22;
   ctx.save();
@@ -149,8 +152,9 @@ export function nakresliSlozeni(ctx: Kontext, kamera: Kamera, rozmer: Rozmer, mi
   ctx.beginPath();
   ctx.arc(stred.x, stred.y, polomer, 0, 2 * Math.PI);
   ctx.stroke();
-  nakresliPopisek(ctx, rozmer, stred, polomer, popis, rada, 0, popisekDole);
+  const popisek = nakresliPopisek(ctx, rozmer, stred, polomer, popis, rada, 0, popisekDole);
   ctx.restore();
+  return [popisek, { x: stred.x, y: stred.y, sirka: 2 * polomer, vyska: 2 * polomer }];
 }
 
 /**
