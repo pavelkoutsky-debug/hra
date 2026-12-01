@@ -421,16 +421,18 @@ describe("zvýrazněná zkouška v první úrovni", () => {
     // Most dražší než rozpočet (kdo si mostovku vybere znovu, postaví z ní trojúhelníky a přetáhne
     // ho) ke zkoušce nevybízí, i když by ji hra pustila nanečisto: slovo má hlášení o rozpočtu
     // s tlačítkem výměny a bublina by ho zakryla.
+    // (Čtyři díly mostovky po 2,83 m navíc; rozpočet přetáhne až ten poslední, takže hlášení
+    // s částkou a tlačítkem svítí: další tažení by ho schovalo.)
     await mostovka.click();
-    for (const [a, b] of [[[0, 0], [2, 3]], [[2, 3], [4, 0]], [[4, 0], [6, 3]], [[6, 3], [8, 0]]] as [[number, number], [number, number]][]) await tahni(s, a, b);
+    for (const [a, b] of [[[0, 0], [2, 2]], [[2, 2], [4, 0]], [[4, 0], [6, 2]], [[6, 2], [8, 0]]] as [[number, number], [number, number]][]) await tahni(s, a, b);
     await expect.poll(() => telo(s, "pruty")).toBe("6");
     expect(await telo(s, "vyzva-zkousky")).toBeNull();
     expect(await bublina.isVisible()).toBe(false);
-    // Hlášení říká, o kolik je most dražší, a nabídne výměnu mostovky mimo cestu jedním klikem
-    // (4 díly mostovky po 3,61 m navíc). Krátce: částka a tlačítko, nic o tom, že zkouška nejde.
+    // Hlášení říká, o kolik je most dražší, a nabídne výměnu mostovky mimo cestu jedním klikem.
+    // Krátce: částka a tlačítko, nic o tom, že zkouška nejde.
     const hlaseni = s.locator('[data-udaj="hlaseni"]');
     const vymenit = hlaseni.locator('[data-akce="vymenit-mostovku"]');
-    expect((await hlaseni.innerText()).replace(/[\u202f\u00a0]/g, " ")).toBe("O 11 056 Kč nad rozpočtem. Vyměnit za „Lehký trám“");
+    expect((await hlaseni.innerText()).replace(/[\u202f\u00a0]/g, " ")).toBe("O 3 284 Kč nad rozpočtem. Vyměnit za „Lehký trám“");
     expect(await vymenit.innerText()).toBe("Vyměnit za „Lehký trám“");
     // Výměna: jeden krok, most se vejde do rozpočtu a hlášení řekne novou cenu.
     await vymenit.click();

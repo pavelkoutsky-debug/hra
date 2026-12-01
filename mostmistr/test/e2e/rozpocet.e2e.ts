@@ -442,16 +442,20 @@ describe("rozpočet při stavbě a výměna mostovky jedním klikem", () => {
     await s.locator('.vysledek [data-akce="upravit"]').click();
 
     // Most nad rozpočtem, který nanečisto neobstojí: tentýž drahý most bez obou vnitřních šikmin
-    // (střední pole pak nic nedrží v trojúhelníku).
+    // (střední pole pak nic nedrží v trojúhelníku) a se svislicemi z mostovky.
     const podleId = new Map(drahy.stycniky.map((st) => [st.id, st]));
     const sikmaZeStredu = (p: NavrhMostu["pruty"][number]): boolean => {
       const [a, b] = [podleId.get(p.a)!, podleId.get(p.b)!];
       return a.x !== b.x && a.y !== b.y && ((a.x === 8 && a.y === 0) || (b.x === 8 && b.y === 0));
     };
+    const svisla = (p: NavrhMostu["pruty"][number]): boolean => podleId.get(p.a)!.x === podleId.get(p.b)!.x;
     expect(drahy.pruty.filter(sikmaZeStredu)).toHaveLength(2);
-    await nactiMostImportem(s, navrhNaText({ ...drahy, pruty: drahy.pruty.filter((p) => !sikmaZeStredu(p)) }));
+    const vratky = { ...drahy, pruty: drahy.pruty.filter((p) => !sikmaZeStredu(p)).map((p) => (svisla(p) ? { ...p, prvek: "mostovka-drevo" as const } : p)) };
+    await nactiMostImportem(s, navrhNaText(vratky));
     await expect.poll(() => stavRozpoctu(s)).toBe("nad");
-    const oKolik = bezMezer(await hlaseni(s).innerText()).match(/^O ([\d ]+ Kč) nad rozpočtem\.$/)![1]!;
+    // Po Importu hlášení řekne částku a nabídne výměnu mostovky mimo cestu; tažení ho schová.
+    expect(await vymenit(s).isVisible()).toBe(true);
+    const oKolik = bezMezer(await hlaseni(s).innerText()).match(/^O ([\d ]+ Kč) nad rozpočtem\./)![1]!;
     await zkousejDoVysledku(s);
     expect(await s.locator(".vysledek").getAttribute("data-stav")).toBe("neobstal");
     expect(await s.locator('[data-udaj="vysledek-nadpis"]').innerText()).toBe("MOST NEOBSTÁL");
@@ -463,6 +467,9 @@ describe("rozpočet při stavbě a výměna mostovky jedním klikem", () => {
     expect(await telo(s, "kod-priciny")).not.toBe("nad-rozpoctem");
     expect(await usporaVPruhu(s).isVisible()).toBe(false);
     await s.screenshot({ path: `${SLOZKA}/rozpocet-nanecisto-spadl.png` });
+    // Po návratu ke stavbě hlášení o rozpočtu zase nabídne výměnu mostovky mimo cestu.
+    await s.locator('.vysledek [data-akce="upravit"]').click();
+    expect(bezMezer(await hlaseni(s).innerText())).toBe(`O ${oKolik} nad rozpočtem. Vyměnit za „Lehký trám“`);
     await kontext.close();
   }, 300_000);
 

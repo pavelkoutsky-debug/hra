@@ -505,7 +505,7 @@ describe("sandbox", () => {
     expect(await telo("cil-sandboxu")).toBe("");
     await akce("upravit").click();
 
-    // Vlastní cíl: rozpočet pod cenou mostu (570 000 Kč) ke zkoušce nepustí, nad ní ano.
+    // Vlastní cíl: rozpočet nad cenou mostu (570 000 Kč) most splní; pod ní se zkouší jen nanečisto.
     await akce("sandbox").click();
     await stranka.locator("#okno-sandbox").waitFor({ state: "visible" });
     await pole("#sandbox-rozpocet").fill("5");
@@ -523,7 +523,22 @@ describe("sandbox", () => {
     expect(await udaj("vysledek-veta")).toContain("Vlastní cíl splněn: rozpočet 600 000 Kč.");
     await stranka.screenshot({ path: `${SLOZKA}/r7d-sandbox-cil.png` });
     await akce("upravit").click();
-  }, 240_000);
+    // Rozpočet pod cenou mostu: zkouška proběhne nanečisto, cíl splněný není a (most se zvedá)
+    // hra nenabízí výměnu ani zlevnění.
+    await akce("sandbox").click();
+    await stranka.locator("#okno-sandbox").waitFor({ state: "visible" });
+    await pole("#sandbox-rozpocet").fill("500000");
+    await Promise.all([stranka.waitForEvent("load"), akce("sandbox-pouzit").click()]);
+    await stranka.locator(PLATNO).waitFor();
+    expect(await udaj("rozpocet")).toBe("570 000 Kč / 500 000 Kč");
+    await spust();
+    expect(await telo("nanecisto")).toBe("70000");
+    expect(await naKonec()).toBe("ZKOUŠKA NANEČISTO");
+    expect(await telo("cil-sandboxu")).toBe("nesplnen");
+    expect(await udaj("vysledek-veta")).toBe("Most drží, ale je o 70 000 Kč nad rozpočtem.");
+    expect(await stranka.locator('.vysledek [data-akce="zlevnit"]').isVisible()).toBe(false);
+    await akce("upravit").click();
+  }, 300_000);
 
   it("během sandboxu prohlížeč nehlásil žádnou chybu", () => {
     expect(chyby).toEqual([]);

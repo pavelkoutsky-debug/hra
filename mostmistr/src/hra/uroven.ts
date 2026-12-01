@@ -3783,9 +3783,12 @@ export function spustUroven(
     }
     // Kdo mezitím prošel, nápovědu k průchodu nepotřebuje: obrys zmizí stejně jako náhled u výsledku.
     if (rekord?.medaile.pruchod === true) delete prvek('[data-akce="napoveda"]', HTMLElement).dataset.tip;
-    // Po zkoušce nanečisto, kterou most obstál: o kolik je nad rozpočtem a tlačítko zlevnění,
-    // pokud zrovna nesvítí jiné hlášení (pruh výsledku ho nabízel taky; teď už vidět není).
-    if (nabidnout && poleHlaseni.textContent === "" && vysledekProZlevneni()) hlasNadRozpoctem();
+    // Po zkoušce nanečisto, jejíž výsledek hráč viděl: o kolik je most nad rozpočtem a tlačítko
+    // úspory, pokud zrovna nesvítí jiné hlášení (pruh výsledku už vidět není). U mostu, který
+    // obstál, vždycky; u mostu, který spadl, jen když je co nabídnout (mostovka mimo cestu):
+    // tam má slovo značka poruchy a o rozpočtu mluvil dovětek v pruhu.
+    const nanecisto = beh !== null && !beh.pokus && beh.vysledekUkazan && beh.navrh === editor.navrh && beh.vysledek?.nadRozpoctem != null ? beh.vysledek : null;
+    if (nabidnout && nanecisto && poleHlaseni.textContent === "" && (drziNanecisto(nanecisto) || nabidkaUspory(editor.navrh, null) !== null)) hlasNadRozpoctem();
     obnovMedaile();
     obnovStavbu();
     obnovOsu();
