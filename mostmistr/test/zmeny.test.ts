@@ -235,7 +235,7 @@ describe("změny mezi dvěma návrhy mostu", () => {
 
   it("jinde rozdělený pilíř změna není: lano napojené na dřík pylonu je jedna změna, ne čtyři", () => {
     // Zavěšený most 4-03 pro průchod: pylon −10→0 a 0→14 m. Editor pilíř rozdělí tam, kde na něj
-    // hráč napojí prut; betonový pilíř je monolit, takže dělení na mostě nic nemění.
+    // hráč napojí prut; betonový pilíř je monolit, díly v přímce jsou pořád jeden sloup.
     const zaveseny = RESENI["4-03"]!.pruchod;
     const deleny = napojNaPilir(napojNaPilir(zaveseny, { x: 24, y: 7 }), { x: 24, y: -5 });
     expect(deleny.pruty).toHaveLength(zaveseny.pruty.length + 2);

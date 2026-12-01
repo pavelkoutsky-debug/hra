@@ -1857,7 +1857,7 @@ export function spustUroven(
   /** Háček pro testy: kde se rozdělaný tah chytil pilíře (`body[data-napojeni]`: x;y, víc míst odděluje „|“). */
   function oznacNapojeni(): void {
     const tah = editor.tah;
-    const mista = tah?.druh === "prut" ? (tah.napojeni ?? []) : [];
+    const mista = tah?.druh === "prut" || tah?.druh === "posun" ? (tah.napojeni ?? []) : [];
     if (mista.length > 0) document.body.dataset.napojeni = mista.map((b) => `${b.x};${b.y}`).join("|");
     else delete document.body.dataset.napojeni;
   }
@@ -3515,6 +3515,12 @@ export function spustUroven(
 
   function prepniVyber(): void {
     if (rezim !== "stavba") return;
+    // Styčník (nebo lano), který vybral nástroj přídavku, není výběr k úpravám: s nástrojem Výběr
+    // a posun by ho Delete smazal i s pruty. Při odchodu z přídavku se výběr ruší jako jinde.
+    if (jePridavek(nastroj)) {
+      editor.zrusVyber();
+      skryjHlaseni();
+    }
     nastroj = nastroj === "vyber" ? "kresleni" : "vyber";
     // Hráč nástroj našel: zvýraznění z tipu po první prošlé zkoušce už není potřeba.
     delete prvek('[data-akce="vyber"]', HTMLElement).dataset.tip;
@@ -3814,14 +3820,17 @@ export function spustUroven(
     // První úroveň po zkoušce, která neprošla: mostovka chce podepřít a v ruce je levnější prut.
     // Řekne se jednou, dokud hráč žádný prut mimo mostovku nenakreslil.
     const jenMostovka = editor.navrh.pruty.length > 0 && editor.navrh.pruty.every((p) => KATALOG[p.prvek].druh === "mostovka");
-    if (prvekPrepnut !== null && jePrvniUrovenKampane() && !radaOPodepreni && beh?.vysledek?.pruchod === false && !beh.vysledek.nadRozpoctem?.obstal && beh.vysledekUkazan && !beh.pokus && nastroj === "kresleni" && editor.prvek === prvekPrepnut && jenMostovka) {
+    // U značky mezery u břehu bude svítit nabídka dotažení (níž): hlášení, která by hned přepsala,
+    // se neukážou a jejich „už zaznělo“ se nenastaví, aby přišla příště.
+    const dotazeni = nabidneDotazeniUZnacky();
+    if (!dotazeni && prvekPrepnut !== null && jePrvniUrovenKampane() && !radaOPodepreni && beh?.vysledek?.pruchod === false && !beh.vysledek.nadRozpoctem?.obstal && beh.vysledekUkazan && !beh.pokus && nastroj === "kresleni" && editor.prvek === prvekPrepnut && jenMostovka) {
       radaOPodepreni = true;
       ukazHlaseni(t("vedeni.podepri", { prvek: nazevPrvku(prvekPrepnut) }), "info", false);
     }
     // Po třetí zkoušce, která neprošla, hra jednou připomene nápovědu (když ji už nenabídla rada u výsledku).
     // (Náhled nápovědy u výsledku po třetím nezdaru ji nabídl už sám; hlášení přijde jen tomu, kdo
     // výsledek neviděl.)
-    if (napoveda && !napovedaNabidnuta && !napovedaPouzita && nezdaru >= 3 && rekord?.medaile.pruchod !== true) {
+    if (!dotazeni && napoveda && !napovedaNabidnuta && !napovedaPouzita && nezdaru >= 3 && rekord?.medaile.pruchod !== true) {
       napovedaNabidnuta = true;
       ukazHlaseni(t("napoveda.nabidka"), "info", false);
       zapis("napoveda.nabidnuta", { zkousek: zkousekVUrovni, sekund: sekundVUrovni() });
@@ -3834,7 +3843,7 @@ export function spustUroven(
     // Kdo mezitím prošel, nápovědu k průchodu nepotřebuje: obrys zmizí stejně jako náhled u výsledku.
     if (rekord?.medaile.pruchod === true) delete prvek('[data-akce="napoveda"]', HTMLElement).dataset.tip;
     // Značka mezery u břehu po zkoušce, která kvůli ní neprošla: hlášení s tlačítkem Dotáhnout k břehu.
-    nabidniDotazeniUZnacky();
+    if (dotazeni) nabidniDotazeniUZnacky();
     // Po zkoušce nanečisto, jejíž výsledek hráč viděl: o kolik je most nad rozpočtem a tlačítko
     // úspory, pokud zrovna nesvítí jiné hlášení (pruh výsledku už vidět není). U mostu, který
     // obstál, vždycky; u mostu, který spadl, jen když je co nabídnout (mostovka mimo cestu):
@@ -4763,9 +4772,14 @@ export function spustUroven(
   /** Právě běží dotažení z tlačítka: návrat ke stavbě při něm nabídku u značky neukazuje znovu. */
   let dotahujeSe = false;
 
+  /** Ukázalo by se teď hlášení s tlačítkem u značky mezery u břehu? Značka svítí a dotáhnout jde. */
+  function nabidneDotazeniUZnacky(): boolean {
+    return !dotahujeSe && rezim === "stavba" && mezeraStavby()?.druh === "breh" && nabidkaDotazeni() !== null;
+  }
+
   /** Hlášení s tlačítkem u značky mezery u břehu při stavbě; nic, když značka nesvítí nebo dotáhnout nejde. */
   function nabidniDotazeniUZnacky(): void {
-    if (dotahujeSe || mezeraStavby()?.druh !== "breh") return;
+    if (!nabidneDotazeniUZnacky()) return;
     const nabidka = nabidkaDotazeni();
     const akce = akceDotazeni("stavba");
     if (!nabidka || !akce) return;

@@ -77,8 +77,9 @@ export function pilirV(navrh: NavrhMostu, bod: Bod, mimoSmer?: Bod): PrutNavrhu 
 /**
  * Napojí bod rastru na pilíř, uvnitř jehož dílu leží: díl tam rozdělí na dva díly téhož prvku
  * se styčníkem v tom bodě (když tam styčník už je a díl jím jen procházel, použije ho). Betonový
- * pilíř je monolit, takže dva díly v přímce jsou pořád jeden sloup a most se chová stejně; u jiného
- * prutu by vložený styčník byl nový kloub, proto jen pilíře. Bod mimo pilíře návrh nemění.
+ * pilíř je monolit, takže dva díly v přímce jsou pořád jeden sloup (zkouška vyjde skoro stejně;
+ * o kolik se smí lišit, je u `src/data/pilire.ts`); u jiného prutu by vložený styčník byl nový
+ * kloub, proto jen pilíře. Bod mimo pilíře návrh nemění.
  */
 export function napojNaPilir(navrh: NavrhMostu, bod: Bod): NavrhMostu {
   let vysledek = navrh;
@@ -93,10 +94,16 @@ export function napojNaPilir(navrh: NavrhMostu, bod: Bod): NavrhMostu {
       stycniky.push(stred);
     }
     // První půlka si nechá id, druhá dostane nové a v pořadí prutů stojí hned za ní. Půlka,
-    // která by ležela na prutu, který tam už je, se nepřidá (díly přes sebe z cizího zápisu).
+    // která by ležela na díle pilíře, který tam už je, se nepřidá (díly přes sebe z cizího
+    // zápisu). Leží-li tam jiný prut, zůstanou oba a kontrola návrhu to ohlásí (`prut-dvakrat`):
+    // ocelový prut místo kusu pilíře by pilíř potichu přerušil.
+    const jePilirMezi = (a: number, b: number): boolean => {
+      const prut = prutMezi(vysledek, a, b);
+      return prut !== undefined && KATALOG[prut.prvek].druh === "pilir";
+    };
     const pulky: PrutNavrhu[] = [];
-    if (!prutMezi(vysledek, dil.a, stred.id)) pulky.push({ ...dil, b: stred.id });
-    if (!prutMezi(vysledek, stred.id, dil.b)) pulky.push({ ...dil, id: pulky.length === 0 ? dil.id : volneId(vysledek.pruty), a: stred.id });
+    if (!jePilirMezi(dil.a, stred.id)) pulky.push({ ...dil, b: stred.id });
+    if (!jePilirMezi(stred.id, dil.b)) pulky.push({ ...dil, id: pulky.length === 0 ? dil.id : volneId(vysledek.pruty), a: stred.id });
     vysledek = { ...vysledek, stycniky, pruty: vysledek.pruty.flatMap((p) => (p.id === dil.id ? pulky : [p])) };
   }
   return vysledek;
@@ -105,9 +112,28 @@ export function napojNaPilir(navrh: NavrhMostu, bod: Bod): NavrhMostu {
 /**
  * Přidá prut jako `pridejPrut` a jeho konce, které leží uvnitř dílu pilíře, na pilíř napojí
  * (`napojNaPilir`). Tak editor pokládá tahy: prut nebo lano jde na pilíř napojit v libovolné výšce.
+ *
+ * Tah, který by pilíř jen rozdělil (tah pilířem po pilíři, který tam už stojí: žádný prut
+ * nepřibude, žádný se nezmění a nic se nespojí), návrh nemění vůbec: vrací tentýž návrh.
+ * Spojení se styčníkem, kterým díl pilíře dosud jen procházel, změna je a provede se.
  */
 export function pridejNapojenyPrut(navrh: NavrhMostu, a: Bod, b: Bod, prvek: IdPrvku): NavrhMostu {
-  return pridejPrut(napojNaPilir(napojNaPilir(navrh, a), b), a, b, prvek);
+  const napojeny = napojNaPilir(napojNaPilir(navrh, a), b);
+  const vysledek = pridejPrut(napojeny, a, b, prvek);
+  if (vysledek !== napojeny || napojeny === navrh) return vysledek;
+  const spojil = [a, b].some((bod) => stycnikV(navrh, bod) !== undefined && pilirV(navrh, bod) !== undefined);
+  return spojil ? vysledek : navrh;
+}
+
+/** Napojí dané styčníky na pilíře, uvnitř jejichž dílů leží (`napojNaPilir`); ostatních se nedotkne. */
+function napojStycnikyNaPilire(navrh: NavrhMostu, ids: Iterable<number>): NavrhMostu {
+  if (!navrh.pruty.some((p) => KATALOG[p.prvek].druh === "pilir")) return navrh;
+  let vysledek = navrh;
+  for (const id of ids) {
+    const s = vysledek.stycniky.find((x) => x.id === id);
+    if (s) vysledek = napojNaPilir(vysledek, { x: s.x, y: s.y });
+  }
+  return vysledek;
 }
 
 /** Odstraní styčníky, do kterých nevede žádný prut. */
@@ -365,6 +391,22 @@ export function posunStycnik(navrh: NavrhMostu, id: number, kam: Bod): NavrhMost
   const obsazeno = navrh.stycniky.some((s) => s.id !== id && s.x === kam.x && s.y === kam.y);
   if (obsazeno) return null;
   return { ...navrh, stycniky: navrh.stycniky.map((s) => (s.id === id ? { ...s, x: kam.x, y: kam.y } : s)) };
+}
+
+/**
+ * Posun styčníku, jak ho dělá editor: jako `posunStycnik`, a když styčník skončí uvnitř dílu
+ * pilíře, napojí se na něj (pilíř se tam rozdělí, `napojNaPilir`). Vzpěra přetažená koncem na
+ * dřík pylonu by jinak na pilíři jen ležela bez spojení, i když to na výkresu vypadá spojené.
+ */
+export function posunNapojenyStycnik(navrh: NavrhMostu, id: number, kam: Bod): NavrhMostu | null {
+  const posunuty = posunStycnik(navrh, id, kam);
+  return posunuty && napojStycnikyNaPilire(posunuty, [id]);
+}
+
+/** Posun skupiny styčníků, jak ho dělá editor: `posunStycniky` a napojení na pilíře jako u jednoho. */
+export function posunNapojeneStycniky(navrh: NavrhMostu, ids: ReadonlySet<number>, dx: number, dy: number): NavrhMostu | null {
+  const posunute = posunStycniky(navrh, ids, dx, dy);
+  return posunute && posunute !== navrh ? napojStycnikyNaPilire(posunute, ids) : posunute;
 }
 
 /**

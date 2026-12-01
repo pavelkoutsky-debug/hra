@@ -364,8 +364,8 @@ function nakresliTah(
     ctx.arc(a.x + (b.x - a.x) * podil, a.y + (b.y - a.y) * podil, 3.5, 0, 2 * Math.PI);
     ctx.stroke();
   }
-  // Kde se tah chytil pilíře (pilíř tam dostane styčník): plný bod v kroužku.
-  if (tah.druh === "prut" && tah.napojeni) {
+  // Kde se tah nebo posunutý styčník chytil pilíře (pilíř tam dostane styčník): plný bod v kroužku.
+  if (tah.napojeni) {
     for (const bod of tah.napojeni) {
       const p = naObraz(bod);
       ctx.beginPath();

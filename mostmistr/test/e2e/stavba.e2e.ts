@@ -279,6 +279,58 @@ describe("napojení na pilíř (4-03)", () => {
     await kontext.close();
   }, 300_000);
 
+  it("myš: vzpěra přetažená koncem na dřík pylonu se napojí; tah pilířem po pilíři nic nepřidá; rámeček z těla prutu, který něco vybral, je jen výběr", async () => {
+    const { kontext, s } = await novaStranka();
+    await otevri(s, "4-03");
+    await tahniMysi(s, [0, 0], [60, 0]);
+    await s.locator('.paleta__prvky [data-prvek="pilir"]').click();
+    await tahniMysi(s, [24, -10], [24, 13]);
+    expect(await pocetPrutu(s)).toBe(13);
+    // Tah pilířem po pilíři, který už stojí (3→5 m uvnitř dílu 0→7): pilíř se nedělí, krok
+    // Zpět nevznikne a hra řekne, že tam prut už vede.
+    await tahniMysi(s, [24, 3], [24, 5]);
+    expect(await pocetPrutu(s)).toBe(13);
+    expect(await hlaseni(s)).toContain("už prut vede");
+    expect(pilire(await mostNaVykresu(s))).toEqual(["-10→0", "0→7", "7→13"]);
+    // Vzpěra z mostovky do volného místa vedle pylonu.
+    await s.locator('.paleta__prvky [data-prvek="ocel-lehka"]').click();
+    await tahniMysi(s, [18, 0], [21, 5]);
+    expect(await pocetPrutu(s)).toBe(14);
+    // Nástroj Výběr a posun: konec vzpěry přetažený na dřík (24, 5). Při tažení je místo napojení
+    // označené; po puštění je pilíř v 5 m rozdělený a vzpěra do něj vede.
+    await s.locator(PLATNO).focus();
+    await s.keyboard.press("Escape");
+    await s.keyboard.press("v");
+    await tahniMysi(s, [21, 5], [24, 5], async () => {
+      expect(await telo(s, "napojeni")).toBe("24;5");
+      await s.screenshot({ path: `${SLOZKA}/stavba-posun-na-pilir.png` });
+    });
+    expect(await telo(s, "napojeni")).toBeNull();
+    expect(await pocetPrutu(s)).toBe(15);
+    const most = await mostNaVykresu(s);
+    expect(pilire(most)).toEqual(["-10→0", "0→5", "5→7", "7→13"]);
+    const konec = most.stycniky.filter((st) => st.x === 24 && st.y === 5);
+    expect(konec).toHaveLength(1);
+    expect(most.pruty.filter((p) => p.a === konec[0]!.id || p.b === konec[0]!.id).map((p) => p.prvek).sort()).toEqual(["ocel-lehka", "pilir", "pilir"]);
+    // Jeden krok Zpět vrátí posun i rozdělení pilíře.
+    await s.locator(PLATNO).focus();
+    await s.keyboard.press("Control+z");
+    expect(await pocetPrutu(s)).toBe(14);
+    expect(pilire(await mostNaVykresu(s))).toEqual(["-10→0", "0→7", "7→13"]);
+    // Zpátky ke kreslení: rámeček začatý na těle mostovky, který vybral styčník (6, 0), je výběr
+    // a hra k němu neříká, odkud se táhne. Tah, který nic nevybral, to řekne.
+    await s.locator(PLATNO).focus();
+    await s.keyboard.press("Escape");
+    await s.keyboard.press("v");
+    await tahniMysi(s, [3, 0.1], [8, -3]);
+    expect(await telo(s, "posun-vyberu")).not.toBeNull();
+    expect(await hlaseni(s)).not.toContain("Uprostřed prutu");
+    await s.keyboard.press("Escape");
+    await tahniMysi(s, [3, 0], [3, -4]);
+    expect(await hlaseni(s)).toContain("Uprostřed prutu styčník není");
+    await kontext.close();
+  }, 120_000);
+
   it("telefon: lano tažené prstem z dříku pylonu se napojí a pilíř se rozdělí", async () => {
     const { kontext, s } = await telefon();
     const protokol = await kontext.newCDPSession(s);
@@ -360,6 +412,36 @@ describe("Delete u styčníku vybraného přídavkem (5-02)", () => {
     await s.keyboard.press("Delete");
     expect(await pocetPrutu(s)).toBeLessThan(prutu);
     expect((await mostNaVykresu(s)).stycniky.some((st) => st.x === 16 && st.y === 0)).toBe(false);
+    await kontext.close();
+  }, 120_000);
+
+  it("myš: přepnutí z nástroje přídavku do Výběru a posunu (klávesa V i tlačítko) výběr zruší, takže Delete nic nesmaže", async () => {
+    const { kontext, s } = await novaStranka();
+    await otevri(s, "5-02");
+    await nactiMost(s, most);
+    const prutu = most.pruty.length;
+    for (const prepni of [async () => s.keyboard.press("v"), async () => s.locator('.paleta [data-akce="vyber"]').click()]) {
+      await s.locator('.paleta__prvky button[data-pridavek="ladeny"]').click();
+      await klikni(s, [16, 0]);
+      expect(await s.locator('.paleta [data-akce="smazat"]').isEnabled()).toBe(true);
+      await s.locator(PLATNO).focus();
+      await prepni();
+      // Výběr, který udělal nástroj přídavku, je pryč i s jeho návodem; Smazat nemá co mazat.
+      expect(await s.locator('[data-udaj="rada-stavby"]').getAttribute("data-rada")).toBe("vyber");
+      expect(await telo(s, "posun-vyberu")).toBeNull();
+      expect(await s.locator('.paleta [data-akce="smazat"]').isEnabled()).toBe(false);
+      expect(await hlaseni(s)).toBe("");
+      await s.locator(PLATNO).focus();
+      await s.keyboard.press("Delete");
+      expect(await pocetPrutu(s)).toBe(prutu);
+      const naVykresu = await mostNaVykresu(s);
+      expect(naVykresu.stycniky).toHaveLength(most.stycniky.length);
+      expect(tlumice(naVykresu)).toBe(1);
+      // Zpět do kreslení pro další kolo.
+      await s.locator(PLATNO).focus();
+      await s.keyboard.press("Escape");
+      await s.keyboard.press("v");
+    }
     await kontext.close();
   }, 120_000);
 
@@ -512,6 +594,46 @@ describe("mezera u břehu: Dotáhnout k břehu (1-02)", () => {
     expect(new Set(nabidky.map((u) => u.data?.kde))).toEqual(new Set(["zkouska", "vysledek", "stavba"]));
     const zmeny = (await udalostiHrace(hrac)).filter((u) => u.druh === "stavba.zmena" && u.data?.co === "dotazeni");
     expect(zmeny).toHaveLength(3);
+    await kontext.close();
+  }, 300_000);
+
+  it("nabídka dotažení nepřepíše nabídku nápovědy: ta přijde, až mezera u břehu není, a deník ji zapíše až tehdy", async () => {
+    // Lávka, která na břeh nedosáhne a navíc nestojí (vzpěra jen ve 4 m): po dotažení má v 8 m
+    // kloub bez podpory a složí se. Výsledek hráč pokaždé zavře dřív, než ho uvidí (přehrávání
+    // stojí), takže nápovědu nenabídl náhled v pruhu a zbývá hlášení „Nedaří se?“ po třetím nezdaru.
+    const kr = new Kreslic("1-02");
+    kr.prut("mostovka-drevo", [0, 0], [4, 0]);
+    kr.prut("mostovka-drevo", [4, 0], [8, 0]);
+    kr.prut("drevo-lehke", [2, -3], [4, 0]);
+    const { kontext, s } = await novaStranka();
+    await otevri(s, "1-02", true);
+    await nactiMost(s, kr.navrh());
+    const hrac = await cisloHrace(s);
+    const nezdar = async (): Promise<void> => {
+      await s.locator('#obrazovka-uroven [data-akce="zkouska"]').click();
+      await s.keyboard.press("p");
+      await s.locator('body[data-zkouska="hotovo"], body[data-zkouska="chyba"]').waitFor({ timeout: 150_000 });
+      expect(await telo(s, "zkouska")).toBe("hotovo");
+      expect(await s.locator(".vysledek").isVisible()).toBe(false);
+      await s.keyboard.press("Space");
+      expect(await telo(s, "rezim")).toBe("stavba");
+    };
+    for (let i = 0; i < 3; i++) await nezdar();
+    // Třetí nezdar: u značky mezery svítí nabídka dotažení a nápověda se nenabídla (ani v deníku).
+    await s.locator(DOTAHNOUT).waitFor({ state: "visible" });
+    expect(await hlaseni(s)).toContain("Mostovce chybí k břehu 4 m.");
+    expect(await hlaseni(s)).not.toContain("Nedaří se?");
+    await pockejNa(hrac, "zkouska.zavrena", 3);
+    expect((await udalostiHrace(hrac)).filter((u) => u.druh === "napoveda.nabidnuta")).toHaveLength(0);
+    await s.screenshot({ path: `${SLOZKA}/stavba-mezera-misto-napovedy.png` });
+    // Po dotažení most neprojde z jiné příčiny: teď hlášení o nápovědě přijde a deník ho zapíše jednou.
+    await s.locator(DOTAHNOUT).click();
+    expect(await pocetPrutu(s)).toBe(4);
+    await nezdar();
+    expect(await s.locator(DOTAHNOUT).count()).toBe(0);
+    expect(await hlaseni(s)).toContain("Nedaří se?");
+    expect(await pockejNa(hrac, "napoveda.nabidnuta", 1)).toHaveLength(1);
+    await s.screenshot({ path: `${SLOZKA}/stavba-napoveda-po-dotazeni.png` });
     await kontext.close();
   }, 300_000);
 

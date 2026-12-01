@@ -47,7 +47,7 @@ function tvar(navrh: NavrhMostu): string {
   });
 }
 
-/** Stejný tvar až na to, kde jsou rozdělené pilíře (monolit: dělení na mostě nic nemění). */
+/** Stejný tvar až na to, kde jsou rozdělené pilíře (monolit: díly v přímce jsou jeden sloup). */
 function stejnyTvar(a: NavrhMostu, b: NavrhMostu): boolean {
   return tvar(zjemniPilire(a, b)) === tvar(zjemniPilire(b, a));
 }
@@ -63,9 +63,10 @@ interface Rada {
  * vzoru. S `rady` se díly mostovky a pilíře, které na sebe navazují v přímce, spojí do jedné řady
  * (jeden dlouhý tah), jinak je každý prut vlastní tah mezi svými konci.
  */
-function radyVzoru(vzor: NavrhMostu, rady: boolean): Rada[] {
+function radyVzoru(vzor: NavrhMostu, rady: boolean, pilireDriv = false): Rada[] {
   const st = new Map(vzor.stycniky.map((s) => [s.id, s]));
-  const skupina = (p: PrutNavrhu): number => (KATALOG[p.prvek].druh === "mostovka" ? 0 : KATALOG[p.prvek].druh === "pilir" ? 1 : 2);
+  const prvni = pilireDriv ? "pilir" : "mostovka";
+  const skupina = (p: PrutNavrhu): number => (KATALOG[p.prvek].druh === prvni ? 0 : KATALOG[p.prvek].druh === "mostovka" || KATALOG[p.prvek].druh === "pilir" ? 1 : 2);
   const pruty = [...vzor.pruty].sort((p, q) => skupina(p) - skupina(q));
   const pouzite = new Set<number>();
   const vysledek: Rada[] = [];
@@ -109,12 +110,12 @@ function radyVzoru(vzor: NavrhMostu, rady: boolean): Rada[] {
  * po dílu, jak ji ukazuje obrys nápovědy. Tah začíná tam, kde začít jde (pilíř zdola); co zatím
  * nemá odkud začít, počká, až k němu most doroste.
  */
-function nakresli(uroven: Uroven, vzor: NavrhMostu, rady: boolean): { navrh: NavrhMostu; nejde: string[]; poDilech: boolean } {
+function nakresli(uroven: Uroven, vzor: NavrhMostu, rady: boolean, pilireDriv = false): { navrh: NavrhMostu; nejde: string[]; poDilech: boolean } {
   const e = new Editor(uroven, prazdnyNavrh(uroven.id));
   const nejde: string[] = [];
   let poDilech = false;
   const zapis = (r: Rada): string => `${r.prvek} ${r.body.map((b) => `${b.x},${b.y}`).join("→")}`;
-  let cekaji = radyVzoru(vzor, rady);
+  let cekaji = radyVzoru(vzor, rady, pilireDriv);
   while (cekaji.length > 0) {
     const zbyle: Rada[] = [];
     let nakresleno = false;
@@ -248,10 +249,11 @@ describe("4-03: most pro mistrovskou nakreslený přirozenými tahy dostane mist
     }, 120_000);
   }
 
-  it("kde je pylon rozdělený, na zkoušce nic nemění: stejné medaile, stejná cena, využití na tisíciny", () => {
+  it("kde je pylon rozdělený, tady zkoušku skoro nemění: stejné medaile, stejná cena, využití do 0,001 (jinde víc, viz 8-01)", () => {
     const puvodni = zkousej(uroven, vzor);
     expect(puvodni.medaile).toEqual({ pruchod: true, rozpocet: true, mistrovska: true });
     // Tentýž most s pylonem rozděleným jinde: pod mostovkou, nad ní, a po metru celý dřík.
+    // Naměřeno 0,5375 až 0,5384 proti 0,5383 (největší rozdíl 0,0008).
     for (const vysky of [[-5], [7], [3, 7], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12]]) {
       let deleny = vzor;
       for (const y of vysky) deleny = napojNaPilir(deleny, B(24, y));
@@ -260,7 +262,103 @@ describe("4-03: most pro mistrovskou nakreslený přirozenými tahy dostane mist
       const vysledek = zkousej(uroven, deleny);
       expect(vysledek.medaile, `dělení v ${vysky.join(", ")} m`).toEqual(puvodni.medaile);
       expect(vysledek.neporuseny).toBe(true);
-      expect(Math.abs(vysledek.nejvetsiVyuziti - puvodni.nejvetsiVyuziti), `dělení v ${vysky.join(", ")} m`).toBeLessThan(0.005);
+      expect(Math.abs(vysledek.nejvetsiVyuziti - puvodni.nejvetsiVyuziti), `dělení v ${vysky.join(", ")} m`).toBeLessThan(0.002);
+    }
+  }, 240_000);
+});
+
+/**
+ * Nakreslený most s nastavením vzoru: svary, závaží a tlumiče podle místa styčníku, napínáky
+ * a tlumení podle konců prutu. Tvar zůstává, jak ho nakreslil editor (pořadí, dělení pilířů).
+ */
+function sNastavenim(navrh: NavrhMostu, vzor: NavrhMostu): NavrhMostu {
+  const misto = (n: NavrhMostu): Map<number, string> => new Map(n.stycniky.map((s) => [s.id, `${s.x};${s.y}`]));
+  const klic = (m: Map<number, string>, p: PrutNavrhu): string => `${[m.get(p.a)!, m.get(p.b)!].sort().join("|")}|${p.prvek}`;
+  const mistaVzoru = misto(vzor);
+  const stycnikyVzoru = new Map(vzor.stycniky.map((s) => [`${s.x};${s.y}`, s]));
+  const prutyVzoru = new Map(vzor.pruty.map((p) => [klic(mistaVzoru, p), p]));
+  const mista = misto(navrh);
+  return {
+    ...navrh,
+    stycniky: navrh.stycniky.map((s) => ({ ...(stycnikyVzoru.get(`${s.x};${s.y}`) ?? s), id: s.id })),
+    pruty: navrh.pruty.map((p) => {
+      const v = prutyVzoru.get(klic(mista, p));
+      return v ? { ...v, id: p.id, a: p.a, b: p.b } : p;
+    }),
+  };
+}
+
+/** Rozdělí všechny svislé pilíře po `krok` metrech (jako když na ně hráč napojuje pruty). */
+function rozdelPilire(navrh: NavrhMostu, krok: number): NavrhMostu {
+  const st = new Map(navrh.stycniky.map((s) => [s.id, s]));
+  let deleny = navrh;
+  for (const p of navrh.pruty) {
+    const a = st.get(p.a)!;
+    const b = st.get(p.b)!;
+    if (KATALOG[p.prvek].druh !== "pilir" || a.x !== b.x) continue;
+    for (let y = Math.min(a.y, b.y) + krok; y < Math.max(a.y, b.y); y += krok) deleny = napojNaPilir(deleny, B(a.x, y));
+  }
+  return deleny;
+}
+
+describe("8-01 a 6-05: mosty autora nakreslené přirozenými tahy dopadnou jako vzor", () => {
+  // Pilíř je monolit (díly v přímce jsou do sebe vetknuté a vzpěrná délka se bere za celý řetěz),
+  // ale každý díl je ve výpočtu vlastní prvek: jinak rozdělený pilíř je jiná síť a výsledek se
+  // o něco pohne. Recenze M20 změřila největší využití mostů autora po rozdělení pilířů navíc:
+  // 4-01 až 4-05 a 6-03 do 0,003; 6-05 mistrovská 0,9227 → 0,9358 (po metru); 8-01 rozpočtová
+  // 0,7609 → 0,7656 (jedno dělení levého pylonu v 6 m) a 0,7841 (oba pylony po 3 m), mistrovská
+  // 0,5678 → 0,5854 (po metru; limit bonusu 0,62). Medaile se nezměnily nikde.
+  //
+  // V 8-01 (vlak na lanech) hýbe výsledkem už samo pořadí, v jakém hráč kreslil: tentýž tvar se
+  // stejně rozdělenými pylony má jako most pro průchod 0,7636 (vzor), 0,7669 (mostovka dřív)
+  // a 0,8146 (pilíře dřív); vzor s pruty nebo styčníky zapsanými v jiném pořadí 0,79 až 0,84.
+  // Mez tu proto není „na tisíciny“, ale naměřený rozdíl s malou rezervou.
+  const MEZ: Readonly<Record<string, number>> = { "6-05": 0.002, "8-01": 0.06 };
+  const zkouskyVzoru = new Map<string, VysledekZkousky>();
+  const vysledekVzoru = (uroven: Uroven, ktery: (typeof MOSTY)[number]): VysledekZkousky => {
+    const klic = `${uroven.id} ${ktery}`;
+    if (!zkouskyVzoru.has(klic)) zkouskyVzoru.set(klic, zkousej(uroven, RESENI[uroven.id]![ktery]));
+    return zkouskyVzoru.get(klic)!;
+  };
+
+  for (const id of ["6-05", "8-01"]) {
+    it(`${id}: mostovka dřív i pilíře dřív, stejné medaile jako vzor a využití nejvýš o ${MEZ[id]} jinde`, () => {
+      const uroven = kampan.find((u) => u.id === id)!;
+      for (const ktery of MOSTY) {
+        const vzor = RESENI[id]![ktery];
+        const ocekavany = vysledekVzoru(uroven, ktery);
+        for (const pilireDriv of [false, true]) {
+          const popis = `${id} ${ktery}, ${pilireDriv ? "pilíře dřív" : "mostovka dřív"}`;
+          const { navrh, nejde } = nakresli(uroven, vzor, true, pilireDriv);
+          expect(nejde, popis).toEqual([]);
+          expect(stejnyTvar(navrh, vzor), popis).toBe(true);
+          const most = sNastavenim(navrh, vzor);
+          expect(cenaNavrhu(most), popis).toBe(cenaNavrhu(vzor));
+          const vysledek = zkousej(uroven, most);
+          expect(vysledek.medaile, popis).toEqual(ocekavany.medaile);
+          expect(vysledek.neporuseny, popis).toBe(ocekavany.neporuseny);
+          expect(Math.abs(vysledek.nejvetsiVyuziti - ocekavany.nejvetsiVyuziti), popis).toBeLessThan(MEZ[id]!);
+        }
+      }
+    }, 480_000);
+  }
+
+  it("pilíře rozdělené navíc medaile mostů autora nevezmou; největší využití se pohne nejvýš o 0,03", () => {
+    for (const [id, ktery, krok] of [
+      ["6-05", "mistrovska", 1],
+      ["8-01", "rozpocet", 3],
+      ["8-01", "mistrovska", 1],
+    ] as const) {
+      const uroven = kampan.find((u) => u.id === id)!;
+      const vzor = RESENI[id]![ktery];
+      const ocekavany = vysledekVzoru(uroven, ktery);
+      const deleny = rozdelPilire(vzor, krok);
+      expect(deleny.pruty.length, `${id} ${ktery}`).toBeGreaterThan(vzor.pruty.length);
+      expect(cenaNavrhu(deleny)).toBe(cenaNavrhu(vzor));
+      const vysledek = zkousej(uroven, deleny);
+      expect(vysledek.medaile, `${id} ${ktery} po ${krok} m`).toEqual(ocekavany.medaile);
+      expect(vysledek.neporuseny, `${id} ${ktery} po ${krok} m`).toBe(true);
+      expect(Math.abs(vysledek.nejvetsiVyuziti - ocekavany.nejvetsiVyuziti), `${id} ${ktery} po ${krok} m`).toBeLessThan(0.03);
     }
   }, 240_000);
 });
