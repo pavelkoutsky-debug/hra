@@ -33,6 +33,7 @@ import {
   pridejNapojenyPrut,
   spojNaOse,
   prutMezi,
+  prutyPresBod,
   slucPrimeDily,
   smaz,
   stycnikV,
@@ -130,7 +131,7 @@ export class Editor {
   readonly #znovu: NavrhMostu[] = [];
   readonly #poZmene: () => void;
   /** Bod stisku a to, na co se kliklo; rozhodne se až podle toho, jestli se myš pohne. */
-  #stisk: { bod: Bod; stycnik: number | null; prut: number | null; pridat: boolean; kreslil: boolean } | null = null;
+  #stisk: { bod: Bod; stycnik: number | null; prut: number | null; znacka: number | null; pridat: boolean; kreslil: boolean } | null = null;
 
   constructor(uroven: Uroven, navrh: NavrhMostu, poZmene: () => void = () => {}) {
     this.uroven = uroven;
@@ -403,14 +404,16 @@ export class Editor {
    * `bezKresleni` (nástroj výběru) nezačne kreslit ani z kotvy, `dosah` (metry) zvětší
    * vzdálenost, ze které se ještě chytí styčník výběru (prst je širší než kurzor); ostatní
    * styčníky se chytají z běžné vzdálenosti, aby šel rámeček začít i kousek vedle mostu.
+   * `znacka` je styčník, na jehož značku závaží nebo tlumiče se kliklo (hra to pozná z obrazu):
+   * kliknutí bez tažení ho vybere, když pod kurzorem není styčník ani prut. Táhnout za ni nejde.
    */
-  stiskni(bod: Bod, volby: { pridat?: boolean; posouvat?: boolean; bezKresleni?: boolean; dosah?: number } = {}): void {
+  stiskni(bod: Bod, volby: { pridat?: boolean; posouvat?: boolean; bezKresleni?: boolean; dosah?: number; znacka?: number | null } = {}): void {
     this.posledniDuvod = null;
     const mriz = naRastr(bod);
     const stycnik = this.stycnikU(bod) ?? (volby.dosah ? this.stycnikU(bod, volby.dosah, this.#stycnikyVyberu()) : null);
     this.posledniMimo = null;
     const kreslil = !volby.bezKresleni && !(volby.posouvat && stycnik !== null);
-    this.#stisk = { bod, stycnik, prut: stycnik === null ? this.prutU(bod) : null, pridat: volby.pridat === true, kreslil };
+    this.#stisk = { bod, stycnik, prut: stycnik === null ? this.prutU(bod) : null, znacka: volby.znacka ?? null, pridat: volby.pridat === true, kreslil };
     if (volby.posouvat && stycnik !== null) {
       const s = this.#navrh.stycniky.find((x) => x.id === stycnik)!;
       this.tah = { druh: "posun", stycnik, od: { x: s.x, y: s.y }, k: { x: s.x, y: s.y }, duvod: null };
@@ -424,20 +427,29 @@ export class Editor {
     }
   }
 
-  /** Pohyb myši se stisknutým tlačítkem. */
-  tahni(bod: Bod): void {
+  /**
+   * Pohyb myši se stisknutým tlačítkem. `dosah` (metry; hra ho počítá z pixelů) je vzdálenost
+   * kurzoru, ze které konec kresleného prutu chytí styčník, kotvu nebo dřík pilíře (`#konecTahu`).
+   */
+  tahni(bod: Bod, dosah = 0): void {
     const tah = this.tah;
     if (!tah) return;
     if (tah.druh === "prut") {
       tah.k = naRastr(bod);
       // Mostovka tažená z trasy za její konec končí na kraji břehu: dál by ji nic neneslo.
       delete tah.zkraceno;
-      const konec = konecTahuMostovky(this.prvek, tah.od, tah.k, this.uroven);
-      if (konec) {
-        tah.k = konec;
+      const zkraceny = konecTahuMostovky(this.prvek, tah.od, tah.k, this.uroven);
+      let naTele = false;
+      if (zkraceny) {
+        tah.k = zkraceny;
         tah.zkraceno = true;
+      } else {
+        const konec = this.#konecTahu(tah.od, tah.k, bod, dosah);
+        tah.k = konec.k;
+        naTele = konec.naTele;
       }
-      tah.duvod = duvodProtiTahu(this.#navrh, this.uroven, tah.od, tah.k, this.prvek);
+      // Konec na těle prutu, kde styčník není, by se s prutem nespojil: tah neplatí a hráč se dozví proč.
+      tah.duvod = naTele ? "konec-na-prutu" : duvodProtiTahu(this.#navrh, this.uroven, tah.od, tah.k, this.prvek);
       delete tah.dilu;
       delete tah.deleni;
       // Návrh, jaký z tahu vznikne, a místa, kde se rozdělí na díly.
@@ -489,6 +501,58 @@ export class Editor {
     } else {
       tah.k = bod;
     }
+  }
+
+  /**
+   * Kde skončí kreslený prut, když kurzor stojí v `kurzor` a rastr dal bod `k`. Při malém
+   * přiblížení je metr rastru jen pár pixelů a minout styčník o pár z nich znamenalo skončit
+   * ve vzduchu vedle něj nebo uprostřed dílu mostovky, aniž hra co řekla. Pořadí:
+   * 1. styčník přímo v bodě rastru,
+   * 2. nejbližší styčník, kotva nebo základ do vzdálenosti `dosah` od kurzoru (ne začátek tahu),
+   * 3. bod na dříku pilíře: přímo v bodě rastru, jinak nejbližší do vzdálenosti `dosah`
+   *    (pilíř jde napojit kdekoli, `napojNaPilir`),
+   * 4. volný bod rastru. Leží-li na těle prutu, který není pilíř, tah tam skončit nesmí
+   *    (`naTele`): uprostřed prutu styčník není a nic by se nespojilo.
+   * Bez dosahu (0) platí jen bod rastru.
+   */
+  #konecTahu(od: Bod, k: Bod, kurzor: Bod, dosah: number): { k: Bod; naTele: boolean } {
+    if (k.x === od.x && k.y === od.y) return { k, naTele: false };
+    if (stycnikV(this.#navrh, k)) return { k, naTele: false };
+    const jeOd = (b: Bod): boolean => b.x === od.x && b.y === od.y;
+    let nejblizsi: Bod | null = null;
+    let nejmensi = dosah;
+    const zkus = (b: Bod): void => {
+      const vzdalenost = Math.hypot(b.x - kurzor.x, b.y - kurzor.y);
+      if (jeOd(b) || !(vzdalenost <= nejmensi) || (nejblizsi !== null && vzdalenost === nejmensi)) return;
+      nejmensi = vzdalenost;
+      nejblizsi = { x: b.x, y: b.y };
+    };
+    if (dosah > 0) {
+      for (const s of this.#navrh.stycniky) zkus(s);
+      for (const kotva of this.uroven.kotvy) zkus(kotva);
+      for (const zaklad of this.uroven.zaklady) zkus(zaklad);
+      if (nejblizsi) return { k: nejblizsi, naTele: false };
+    }
+    if (pilirV(this.#navrh, k)) return { k, naTele: false };
+    if (dosah > 0) {
+      // Body rastru uvnitř dílů pilířů: na každém dílu ten, který je kurzoru nejblíž.
+      const podleId = new Map(this.#navrh.stycniky.map((s) => [s.id, s]));
+      for (const p of this.#navrh.pruty) {
+        if (KATALOG[p.prvek].druh !== "pilir") continue;
+        const a = podleId.get(p.a);
+        const b = podleId.get(p.b);
+        if (!a || !b) continue;
+        let kroku = Math.abs(b.x - a.x);
+        for (let zbytek = Math.abs(b.y - a.y); zbytek !== 0; ) [kroku, zbytek] = [zbytek, kroku % zbytek];
+        if (kroku < 2) continue;
+        const dx = (b.x - a.x) / kroku;
+        const dy = (b.y - a.y) / kroku;
+        const i = Math.min(kroku - 1, Math.max(1, Math.round(((kurzor.x - a.x) * dx + (kurzor.y - a.y) * dy) / (dx * dx + dy * dy))));
+        zkus({ x: a.x + dx * i, y: a.y + dy * i });
+      }
+      if (nejblizsi) return { k: nejblizsi, naTele: false };
+    }
+    return { k, naTele: prutyPresBod(this.#navrh, k).length > 0 };
   }
 
   /** Uvolnění tlačítka: dokončí tah. Vrací true, když se návrh změnil. */
@@ -584,7 +648,7 @@ export class Editor {
     this.#poZmene();
   }
 
-  #vyberKliknutim(stisk: { stycnik: number | null; prut: number | null; pridat: boolean }): void {
+  #vyberKliknutim(stisk: { stycnik: number | null; prut: number | null; znacka: number | null; pridat: boolean }): void {
     this.#vyberKNastaveni = false;
     if (!stisk.pridat) {
       this.vybranePruty.clear();
@@ -596,6 +660,7 @@ export class Editor {
     };
     if (stisk.stycnik !== null) prepni(this.vybraneStycniky, stisk.stycnik);
     else if (stisk.prut !== null) prepni(this.vybranePruty, stisk.prut);
+    else if (stisk.znacka !== null && this.#navrh.stycniky.some((s) => s.id === stisk.znacka)) prepni(this.vybraneStycniky, stisk.znacka);
     this.#poZmene();
   }
 
@@ -737,6 +802,30 @@ export class Editor {
     if (ktery === "zamek") return this.#zmen(nastavZamek(navrh, stycniky, false), "zamek");
     if (ktery === "zavazi") return this.#zmen(nastavZavazi(navrh, stycniky, () => 0), "zavazi");
     return this.#zmen(nastavLadenyTlumic(navrh, stycniky, () => undefined), "ladeny");
+  }
+
+  /**
+   * Co nese jediný vybraný styčník (žádný prut ani další styčník vybraný není): závaží, laděný
+   * tlumič, obojí, nebo nic. Tohle Delete odebere dřív než styčník sám (`odeberZatez`).
+   */
+  get zatezVyberu(): ("zavazi" | "ladeny")[] {
+    if (this.vybraneStycniky.size !== 1 || this.vybranePruty.size > 0) return [];
+    const s = this.#navrh.stycniky.find((x) => this.vybraneStycniky.has(x.id));
+    if (!s) return [];
+    return [...((s.zavazi ?? 0) > 0 ? (["zavazi"] as const) : []), ...(s.tlumic ? (["ladeny"] as const) : [])];
+  }
+
+  /**
+   * Odebere jedinému vybranému styčníku závaží i laděný tlumič (jeden krok historie); styčník,
+   * jeho pruty, svar, zámek i výběr zůstanou. Kdo vybral styčník kvůli závaží a stiskl Delete,
+   * nechtěl přijít o kus mostovky (hraní 2-03 a 5-02). Vrací, co odebral.
+   */
+  odeberZatez(): ("zavazi" | "ladeny")[] {
+    const co = this.zatezVyberu;
+    let navrh = this.#navrh;
+    if (co.includes("zavazi")) navrh = nastavZavazi(navrh, this.vybraneStycniky, () => 0);
+    if (co.includes("ladeny")) navrh = nastavLadenyTlumic(navrh, this.vybraneStycniky, () => undefined);
+    return co.length > 0 && this.#zmen(navrh, co[0]!) ? co : [];
   }
 
   /** Smaže celý most. */

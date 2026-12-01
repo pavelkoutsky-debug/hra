@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { KATALOG, STUPNE_TLUMENI } from "../src/data/katalog";
-import { zkontrolujNavrh } from "../src/data/navrh";
+import { mezeryTras, zkontrolujNavrh } from "../src/data/navrh";
 import { nactiUroven } from "../src/data/uroven";
 import { Editor } from "../src/editor/editor";
 import { duvodProtiPrutu, duvodProtiTahu, lzeZacit } from "../src/editor/pravidla";
@@ -28,6 +28,7 @@ import auto from "../urovne/1-03.json";
 import triPole from "../urovne/4-01.json";
 import cyklostezka from "../urovne/1-02.json";
 import { Kreslic } from "../src/data/kreslic";
+import { znackaZatezeU } from "../src/vykres/navrh";
 import { vymenaMostovky } from "../src/data/mezery";
 import { cenaNavrhu } from "../src/data/cena";
 import naLanech from "../urovne/4-03.json";
@@ -603,6 +604,114 @@ describe("závaží a tlumiče", () => {
     e.vyberJenStycnik(stred);
     expect(e.smazVybrane()).toBe(true);
     expect(e.navrh.pruty).toHaveLength(1);
+  });
+
+  it("jedinému vybranému styčníku jde odebrat závaží i tlumič naráz, styčník a pruty zůstanou (Delete nástrojem Výběr)", () => {
+    // Hraní 2-03 a 5-02: svítí panel „Závaží ve styčníku“, a Delete smazal styčník i s mostovkou.
+    const lavka = nactiUroven(JSON.parse(readFileSync(new URL("../urovne/5-01.json", import.meta.url), "utf8")));
+    const k = new Kreslic("5-01");
+    k.prut("mostovka-drevo", [0, 0], [4, 0]);
+    k.prut("mostovka-drevo", [4, 0], [8, 0]);
+    k.prut("mostovka-drevo", [8, 0], [12, 0]);
+    k.bod(4, 0, { tlumic: { hmota: 300, frekvence: 2 }, zavazi: 500, svar: true });
+    k.bod(8, 0, { zavazi: 200 });
+    const e = new Editor(lavka, k.navrh());
+    const id = (x: number): number => e.navrh.stycniky.find((st) => st.x === x && st.y === 0)!.id;
+    const pred = e.navrh;
+    // Bez výběru, s prutem ve výběru a se dvěma styčníky pravidlo neplatí: maže se výběr jako dřív.
+    expect(e.zatezVyberu).toEqual([]);
+    expect(e.odeberZatez()).toEqual([]);
+    e.vyberJenStycnik(id(4));
+    e.vybraneStycniky.add(id(8));
+    expect(e.zatezVyberu).toEqual([]);
+    e.vyberJenStycnik(id(8));
+    e.vybranePruty.add(e.navrh.pruty[0]!.id);
+    expect(e.zatezVyberu).toEqual([]);
+    expect(e.odeberZatez()).toEqual([]);
+    expect(e.navrh).toBe(pred);
+    // Jediný styčník se závažím: zmizí závaží, styčník zůstane vybraný a je to jeden krok Zpět.
+    e.vyberJenStycnik(id(8));
+    expect(e.zatezVyberu).toEqual(["zavazi"]);
+    expect(e.odeberZatez()).toEqual(["zavazi"]);
+    expect(e.navrh.stycniky.find((st) => st.x === 8)).toEqual({ id: id(8), x: 8, y: 0 });
+    expect(e.navrh.pruty).toEqual(pred.pruty);
+    expect([...e.vybraneStycniky]).toEqual([id(8)]);
+    expect(e.posledniAkce).toBe("zavazi");
+    // Teď už nic nenese: další Delete je na řadě se styčníkem.
+    expect(e.zatezVyberu).toEqual([]);
+    expect(e.odeberZatez()).toEqual([]);
+    // Závaží i tlumič jdou naráz; svar je vlastnost spoje a zůstane.
+    e.vyberJenStycnik(id(4));
+    expect(e.odeberZatez()).toEqual(["zavazi", "ladeny"]);
+    expect(e.navrh.stycniky.find((st) => st.x === 4)).toEqual({ id: id(4), x: 4, y: 0, svar: true });
+    expect(e.navrh.pruty).toEqual(pred.pruty);
+    e.zpet();
+    expect(e.navrh.stycniky.find((st) => st.x === 4)).toMatchObject({ zavazi: 500, tlumic: { hmota: 300, frekvence: 2 } });
+    e.zpet();
+    expect(e.navrh).toBe(pred);
+    // Styčník jen se svarem pravidlo nemá: smazání ho vezme i s pruty.
+    e.znovu();
+    e.znovu();
+    e.vyberJenStycnik(id(4));
+    expect(e.zatezVyberu).toEqual([]);
+    expect(e.smazVybrane()).toBe(true);
+    expect(e.navrh.pruty).toHaveLength(1);
+  });
+
+  it("kliknutí na značku závaží nebo tlumiče (bedna, pružina, popisek) vybere jeho styčník; táhnout za ni nejde", () => {
+    const lavka = nactiUroven(JSON.parse(readFileSync(new URL("../urovne/5-01.json", import.meta.url), "utf8")));
+    const k = new Kreslic("5-01");
+    k.prut("mostovka-drevo", [0, 0], [4, 0]);
+    k.prut("mostovka-drevo", [4, 0], [8, 0]);
+    k.prut("mostovka-drevo", [8, 0], [12, 0]);
+    k.bod(4, 0, { tlumic: { hmota: 300, frekvence: 2 } });
+    k.bod(8, 0, { zavazi: 200 });
+    const navrh = k.navrh();
+    const id = (x: number): number => navrh.stycniky.find((st) => st.x === x && st.y === 0)!.id;
+    // Kamera 20 px na metr se středem ve (6, 0) na plátně 800 × 600: styčník (4, 0) je v obraze na (360, 300).
+    const kamera = { x: 6, y: 0, meritko: 20 };
+    const rozmer = { sirka: 800, vyska: 600 };
+    const na = (x: number, y: number) => znackaZatezeU(navrh, kamera, rozmer, { x, y });
+    // Tlumič visí metr (20 px) pod styčníkem: pružina, bedna (16 × 9,6 px) a popisek pod ní.
+    expect(na(360, 310)).toEqual({ stycnik: id(4), co: "ladeny" });
+    expect(na(366, 326)).toEqual({ stycnik: id(4), co: "ladeny" });
+    expect(na(330, 345)).toEqual({ stycnik: id(4), co: "ladeny" });
+    // Závaží visí hned pod styčníkem, popisek pod bednou.
+    expect(na(440, 305)).toEqual({ stycnik: id(8), co: "zavazi" });
+    expect(na(452, 322)).toEqual({ stycnik: id(8), co: "zavazi" });
+    // Nad styčníkem, vedle bedny a pod popiskem značka není; styčník bez přídavku ji nemá vůbec.
+    expect(na(360, 290)).toBeNull();
+    expect(na(380, 315)).toBeNull();
+    expect(na(360, 390)).toBeNull();
+    expect(na(440, 345)).toBeNull();
+    expect(na(520, 305)).toBeNull();
+
+    // Editor: kliknutí bez tažení na značku vybere styčník v kreslení i nástrojem Výběr.
+    const e = new Editor(lavka, navrh);
+    for (const volby of [{}, { posouvat: true, bezKresleni: true }]) {
+      e.zrusVyber();
+      e.stiskni(B(4, -1.3), { ...volby, znacka: id(4) });
+      expect(e.tah).toMatchObject({ druh: "obdelnik" });
+      expect(e.pust()).toBe(false);
+      expect([...e.vybraneStycniky]).toEqual([id(4)]);
+      expect(e.vybranePruty.size).toBe(0);
+      expect(e.zatezVyberu).toEqual(["ladeny"]);
+    }
+    // Tažení ze značky je rámeček jako z prázdna: styčník se nehne a vybere se jen to, co rámeček obejme.
+    e.zrusVyber();
+    e.stiskni(B(4, -1.3), { posouvat: true, bezKresleni: true, znacka: id(4) });
+    e.tahni(B(5, -3));
+    expect(e.pust()).toBe(false);
+    expect(e.navrh).toBe(navrh);
+    expect(e.vybraneStycniky.size).toBe(0);
+    // Styčník nebo prut pod kurzorem má přednost před značkou.
+    e.stiskni(B(8, 0), { posouvat: true, bezKresleni: true, znacka: id(4) });
+    e.pust();
+    expect([...e.vybraneStycniky]).toEqual([id(8)]);
+    e.stiskni(B(2, 0), { znacka: id(4) });
+    e.pust();
+    expect(e.vybraneStycniky.size).toBe(0);
+    expect(e.vybranePruty.size).toBe(1);
   });
 
   it("zámek zvedacího mostu se odebere stejně; viskózní tlumič a lano jsou pruty a mažou se samy, bez okolí", () => {
@@ -1253,5 +1362,211 @@ describe("napojení na pilíř a tah přes styčník (hlášení hráče z 4-03)
     expect(napojNaPilir(stary, B(25, 0))).toBe(stary);
     expect(napojNaPilir(stary, B(24, 2))).toBe(stary);
     expect(napojNaPilir(stary, B(21, 0))).toBe(stary);
+  });
+});
+
+describe("konec tahu: chytá styčník, kotvu a dřík pilíře z dosahu v pixelech (hraní 4-03 na počítači i v telefonu)", () => {
+  const u = nactiUroven(cyklostezka);
+  /** 1-02 s mostovkou 0–4–8–12 m; kreslí se trámem z kotvy (2, −3). */
+  function sMostovkou(): Editor {
+    const e = new Editor(u, prazdnyNavrh(u.id));
+    e.stiskni(B(0, 0));
+    e.tahni(B(12, 0));
+    expect(e.pust()).toBe(true);
+    expect(e.navrh.pruty).toHaveLength(3);
+    e.zrusVyber();
+    e.zvolPrvek("drevo-lehke");
+    return e;
+  }
+
+  it("konec uprostřed dílu mostovky se nepoloží a editor řekne proč; volný styčník na mostovce nevznikne", () => {
+    const e = sMostovkou();
+    const pred = e.navrh;
+    e.stiskni(B(2, -3));
+    e.tahni(B(6, 0));
+    expect(e.tah).toMatchObject({ k: { x: 6, y: 0 }, duvod: "konec-na-prutu" });
+    expect(e.pust()).toBe(false);
+    expect(e.posledniDuvod).toBe("konec-na-prutu");
+    expect(e.navrh).toBe(pred);
+    expect(e.lzeZpet).toBe(true);
+    e.zpet();
+    // Zpět vrátil mostovku, ne neplatný tah: ten krok historie nezaložil.
+    expect(e.navrh.pruty).toHaveLength(0);
+  });
+
+  it("blízký styčník konec chytí: dosah je vzdálenost kurzoru, ne bodu rastru", () => {
+    const e = sMostovkou();
+    // Kurzor 0,7 m od styčníku (4, 0): rastr by dal bod (5, 0) uprostřed dílu 4–8 m.
+    e.stiskni(B(2, -3));
+    e.tahni(B(4.7, 0.1), 1.3);
+    expect(e.tah).toMatchObject({ k: { x: 4, y: 0 }, duvod: null });
+    expect(e.pust()).toBe(true);
+    expect(e.navrh.stycniky).toHaveLength(5);
+    expect(e.navrh.stycniky.some((st) => st.x === 5 && st.y === 0)).toBe(false);
+    // Stejný kurzor s menším dosahem (větší přiblížení): styčník je daleko, tah neplatí.
+    e.stiskni(B(10, -3));
+    e.tahni(B(8.7, 0.1), 0.4);
+    expect(e.tah).toMatchObject({ k: { x: 9, y: 0 }, duvod: "konec-na-prutu" });
+    // Z bodu uprostřed dílu (6, 0) je to ke styčníkům dva metry: v dosahu 1,3 m žádný není.
+    e.tahni(B(6, 0), 1.3);
+    expect(e.tah).toMatchObject({ k: { x: 6, y: 0 }, duvod: "konec-na-prutu" });
+    // Ze dvou konců dílu chytí ten bližší ke kurzoru.
+    e.tahni(B(6.6, 0), 3);
+    expect(e.tah).toMatchObject({ k: { x: 8, y: 0 }, duvod: null });
+    e.tahni(B(5.4, 0), 3);
+    expect(e.tah).toMatchObject({ k: { x: 4, y: 0 } });
+    // Styčník chytí i kurzor metr nad mostovkou (rastr by dal volný bod ve vzduchu nad ním).
+    e.tahni(B(7.8, 0.8), 1.3);
+    expect(e.tah).toMatchObject({ k: { x: 8, y: 0 }, duvod: null });
+    expect(e.pust()).toBe(true);
+    // Začátek tahu se nechytá sám sebe: tah po dílu mostovky z jeho konce do jeho středu neplatí.
+    e.stiskni(B(4, 0));
+    e.tahni(B(5, 0), 1.3);
+    expect(e.tah).toMatchObject({ k: { x: 5, y: 0 }, duvod: "konec-na-prutu" });
+    expect(e.pust()).toBe(false);
+  });
+
+  it("kotvu bez styčníku chytí stejně: mostovka puštěná kousek před břehem na něj dosáhne", () => {
+    const e = new Editor(u, prazdnyNavrh(u.id));
+    // Mostovka z (0, 0) puštěná 0,6 m před pravou opěrou (12, 0): rastr by dal 11 m a metr by chyběl.
+    e.stiskni(B(0, 0));
+    e.tahni(B(11.4, 0.1), 0.8);
+    expect(e.tah).toMatchObject({ k: { x: 12, y: 0 }, duvod: null, dilu: 3 });
+    // S větším přiblížením (dosah 0,3 m) je to bod rastru jako dřív.
+    e.tahni(B(11.4, 0.1), 0.3);
+    expect(e.tah).toMatchObject({ k: { x: 11, y: 0 } });
+    e.tahni(B(11.4, 0.1), 0.8);
+    expect(e.pust()).toBe(true);
+    expect(mezeryTras(e.navrh, u)).toEqual([]);
+  });
+
+  it("běžné kreslení zůstává: kde je metr širší než dvojnásobek dosahu, platí bod rastru", () => {
+    const e = sMostovkou();
+    // Volný bod metr pod mostovkou a metr od styčníku (dosah 0,4 m, tedy 10 px při 25 px na metr).
+    e.stiskni(B(2, -3));
+    e.tahni(B(5, -1), 0.4);
+    expect(e.tah).toMatchObject({ k: { x: 5, y: -1 }, duvod: null });
+    // I kurzor na kraji buňky rastru směrem ke styčníku (0,55 m od něj) dává volný bod.
+    e.tahni(B(4.5, -0.55), 0.4);
+    expect(e.tah).toMatchObject({ k: { x: 5, y: -1 }, duvod: null });
+    expect(e.pust()).toBe(true);
+    // Konec přesně ve styčníku mostovky.
+    e.stiskni(B(5, -1));
+    e.tahni(B(8, 0), 0.4);
+    expect(e.tah).toMatchObject({ k: { x: 8, y: 0 }, duvod: null });
+    expect(e.pust()).toBe(true);
+    // Při malém přiblížení (dosah 1,3 m) má styčník přednost před volným bodem metr od něj;
+    // volný bod dva metry od všeho se kreslí dál.
+    e.stiskni(B(10, -3));
+    e.tahni(B(8.8, 0.9), 1.3);
+    expect(e.tah).toMatchObject({ k: { x: 8, y: 0 } });
+    e.tahni(B(10, 2), 1.3);
+    expect(e.tah).toMatchObject({ k: { x: 10, y: 2 }, duvod: null });
+    expect(e.pust()).toBe(true);
+  });
+
+  it("dřík pilíře: nejdřív blízký styčník, potom bod na pilíři, teprve potom volný bod rastru", () => {
+    const tri = nactiUroven(triPole);
+    const p = new Editor(tri, prazdnyNavrh(tri.id));
+    p.zvolPrvek("pilir");
+    p.stiskni(B(18, -12));
+    p.tahni(B(18, 0));
+    expect(p.pust()).toBe(true);
+    p.zvolPrvek("ocel-lehka");
+    p.stiskni(B(18, -6));
+    p.tahni(B(22, -2));
+    expect(p.pust()).toBe(true);
+    // Kurzor 0,7 m vedle osy pilíře: rastr by dal volný bod (19, −3) ve vzduchu metr od dříku.
+    p.stiskni(B(22, -2));
+    p.tahni(B(18.7, -3.2), 0.9);
+    expect(p.tah).toMatchObject({ k: { x: 18, y: -3 }, duvod: null, napojeni: [{ x: 18, y: -3 }] });
+    // Bez dosahu (velké přiblížení) je to volný bod rastru jako dřív.
+    p.tahni(B(18.7, -3.2));
+    expect(p.tah).toMatchObject({ k: { x: 19, y: -3 }, duvod: null });
+    // Styčník v dosahu má přednost před bodem na dříku: hlava pilíře (18, 0) je 0,85 m od kurzoru.
+    p.tahni(B(18.6, -0.6), 0.9);
+    expect(p.tah).toMatchObject({ k: { x: 18, y: 0 } });
+    // Bod přímo na dříku se chytá i bez dosahu (pilíř jde napojit kdekoli).
+    p.tahni(B(18, -3));
+    expect(p.tah).toMatchObject({ k: { x: 18, y: -3 }, duvod: null, napojeni: [{ x: 18, y: -3 }] });
+    p.tahni(B(18.7, -3.2), 0.9);
+    expect(p.pust()).toBe(true);
+    expect(p.navrh.stycniky.some((st) => st.x === 19 && st.y === -3)).toBe(false);
+    expect(zkontrolujNavrh(p.navrh, tri)).toEqual([]);
+    // Uprostřed šikmého ocelového prutu (20, −4) styčník není: konec tam neplatí.
+    p.stiskni(B(18, -3));
+    p.tahni(B(20, -4));
+    expect(p.tah).toMatchObject({ k: { x: 20, y: -4 }, duvod: "konec-na-prutu" });
+    expect(p.pust()).toBe(false);
+  });
+
+  /** 4-03 s mostovkou 0–60 m a pylonem −10 až 14 m, obojí jedním tahem; lano v ruce. */
+  function naLanech403(): { e: Editor; mostovka: number[] } {
+    const lana = nactiUroven(naLanech);
+    const e = new Editor(lana, prazdnyNavrh(lana.id));
+    e.zvolPrvek("mostovka-ocelobeton");
+    e.stiskni(B(0, 0));
+    e.tahni(B(60, 0));
+    expect(e.pust()).toBe(true);
+    e.zvolPrvek("pilir");
+    e.stiskni(B(24, -10));
+    e.tahni(B(24, 14));
+    expect(e.pust()).toBe(true);
+    e.zvolPrvek("lano");
+    return { e, mostovka: e.navrh.stycniky.filter((st) => st.y === 0).map((st) => st.x).sort((a, b) => a - b) };
+  }
+
+  it("4-03 na počítači (12,6 px/m): lano z hlavy pylonu puštěné 8 px vedle styčníku mostovky se ho chytí", () => {
+    const { e, mostovka } = naLanech403();
+    const cil = mostovka.find((x) => x > 40 && x < 60)!;
+    expect(mostovka).not.toContain(cil - 1);
+    const meritko = 12.6;
+    e.stiskni(B(24, 14));
+    // Myš: dosah 10 px, kurzor 8 px vlevo od styčníku (rastr dá bod o metr vedle, na těle dílu).
+    e.tahni(B(cil - 8 / meritko, 0), 10 / meritko);
+    expect(e.tah).toMatchObject({ k: { x: cil, y: 0 }, duvod: null });
+    // Bez dosahu (jak to bylo) by konec ležel na mostovce bez styčníku; teď se odmítne.
+    e.tahni(B(cil - 8 / meritko, 0));
+    expect(e.tah).toMatchObject({ k: { x: cil - 1, y: 0 }, duvod: "konec-na-prutu" });
+    e.tahni(B(cil - 8 / meritko, 0), 10 / meritko);
+    expect(e.pust()).toBe(true);
+    const st = new Map(e.navrh.stycniky.map((s) => [s.id, s]));
+    const lano = e.navrh.pruty.find((p) => p.prvek === "lano")!;
+    expect([st.get(lano.a), st.get(lano.b)].map((s) => `${s!.x};${s!.y}`).sort()).toEqual([`24;14`, `${cil};0`].sort());
+    expect(zkontrolujNavrh(e.navrh, e.uroven)).toEqual([]);
+  });
+
+  it("4-03 v telefonu: lano tažené k pylonu 3 px vedle jeho osy se chytí pylonu, ne vzduchu metr vedle", () => {
+    const { e, mostovka } = naLanech403();
+    // Pylon z jednoho tahu má styčníky v patě, u mostovky, v 7 m a v hlavě.
+    const pylon = e.navrh.stycniky.filter((st) => st.x === 24).map((st) => st.y).sort((a, b) => a - b);
+    expect(pylon).toEqual([-10, 0, 7, 14]);
+    const od = mostovka.find((x) => x > 40 && x < 60)!;
+    // Celý výkres (4,2 px/m, dosah prstu 22 px je přes 5 m): do 5 m je vždycky některý styčník
+    // pylonu a ten má přednost. Prst 3 px vpravo od osy ve výšce 8 m chytí styčník v 7 m.
+    let meritko = 4.2;
+    e.stiskni(B(od, 0));
+    e.tahni(B(24 + 3 / meritko, 8), 22 / meritko);
+    expect(e.tah).toMatchObject({ k: { x: 24, y: 7 }, duvod: null });
+    // Dřív: bod rastru metr vedle pylonu, lano končí ve vzduchu a hra mlčí.
+    e.tahni(B(24 + 3 / meritko, 8));
+    expect(e.tah).toMatchObject({ k: { x: 25, y: 8 }, duvod: null });
+    e.tahni(B(24 + 3 / meritko, 8), 22 / meritko);
+    expect(e.pust()).toBe(true);
+    expect(e.navrh.stycniky.some((st) => st.x === 25)).toBe(false);
+    // Dvakrát přiblíženo (8,4 px/m, dosah 2,6 m): ve výšce 3,4 m je ke styčníkům daleko, chytí se
+    // bod na dříku a pilíř se v něm rozdělí.
+    meritko = 8.4;
+    e.stiskni(B(od, 0));
+    e.tahni(B(24 + 3 / meritko, 3.4), 22 / meritko);
+    expect(e.tah).toMatchObject({ k: { x: 24, y: 3 }, duvod: null, napojeni: [{ x: 24, y: 3 }] });
+    expect(e.pust()).toBe(true);
+    expect(e.navrh.stycniky.filter((st) => st.x === 24).map((st) => st.y).sort((a, b) => a - b)).toEqual([-10, 0, 3, 7, 14]);
+    // Daleko od mostu (víc než dosah od všeho) se dál kreslí do volného bodu rastru.
+    e.stiskni(B(24, 14));
+    e.tahni(B(12, 14), 22 / meritko);
+    expect(e.tah).toMatchObject({ k: { x: 12, y: 14 }, duvod: null });
+    expect(e.pust()).toBe(true);
+    expect(zkontrolujNavrh(e.navrh, e.uroven)).toEqual([]);
   });
 });

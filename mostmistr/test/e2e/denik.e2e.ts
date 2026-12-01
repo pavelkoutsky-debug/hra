@@ -292,7 +292,8 @@ describe("zpětná vazba", () => {
     const predtim = zadosti.denik;
 
     await stranka.locator('.paleta__prvky button[data-prvek="drevo-lehke"]').click();
-    await tahni([0, 0], [2, 1]);
+    // Šestý prut do volného bodu rastru (do středu krokve 0;0→4;2 by ho editor nepoložil: uprostřed prutu styčník není).
+    await tahni([0, 0], [1, 2]);
     await stranka.locator(PLATNO).focus();
     await stranka.keyboard.press("Space");
     await stranka.locator('body[data-zkouska="hotovo"]').waitFor({ timeout: 60_000 });

@@ -187,7 +187,10 @@ export function navrhZTextu(zapis: string): NavrhMostu {
   return nactiNavrh(data);
 }
 
-/** Všechna porušení pravidel úrovně, která kontrola návrhu zná (i souhrn deníku podle nich pozná známý důvod). */
+/**
+ * Všechna porušení pravidel úrovně, která kontrola návrhu zná (i souhrn deníku podle nich pozná
+ * známý důvod). `konec-na-prutu` hlásí jen editor u kresleného tahu, hotový návrh ho nemá.
+ */
 export const DRUHY_PROBLEMU = [
   "jina-uroven",
   "stycnik-mimo-vyrez",
@@ -196,6 +199,7 @@ export const DRUHY_PROBLEMU = [
   "prut-dvakrat",
   "prut-kratky",
   "prut-dlouhy",
+  "konec-na-prutu",
   "prvek-nepovoleny",
   "prvek-neni-hotovy",
   "svar-nepovoleny",

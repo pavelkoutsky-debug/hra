@@ -168,6 +168,30 @@ export function dotazeniKBrehu(navrh: NavrhMostu, uroven: Uroven): UsekDotazeni[
 }
 
 /**
+ * Má výkres na mezeru u břehu upozornit už při stavbě, dřív než ji ukáže zkouška? V 1-02 a 1-03
+ * hra s mostovkou o díl kratší mlčela až do pádu. Jen u mezery, kterou jde dotáhnout
+ * (`dotazeniKBrehu`: na trase mostovka je a její volný konec míří ke kraji břehu), a jen když
+ * hráč mostovku zjevně nedokresluje:
+ * - po posledním dílu mostovky položil aspoň dvakrát tolik jiných prutů, kolik dílů k břehu
+ *   chybí (staví něco jiného; čím víc mostovky chybí, tím déle hra mlčí), nebo
+ * - chybí nejvýš jeden díl a hráč po mostovce položil jiný prut, nebo nechal výkres chvíli
+ *   v klidu (`vKlidu`).
+ * Uprostřed kreslení mostovky (poslední prut je mostovka a výkres v klidu není) se neozve.
+ * Dílem se rozumí, co prvek sousedního dílu unese jedním kusem.
+ */
+export function mezeraUBrehuStojiZaRec(navrh: NavrhMostu, uroven: Uroven, vKlidu: boolean): boolean {
+  const nalez = rozborMezery(navrh, uroven);
+  if (!nalez || nalez.druh !== "breh") return false;
+  const { od, do: po } = nalez.mezera;
+  const usek = dotazeniKBrehu(navrh, uroven).find((u) => Math.min(u.od.x, u.k.x) === od && Math.max(u.od.x, u.k.x) === po);
+  if (!usek) return false;
+  let jinych = 0;
+  for (let i = navrh.pruty.length - 1; i >= 0 && KATALOG[navrh.pruty[i]!.prvek].druh !== "mostovka"; i--) jinych += 1;
+  const dilu = Math.ceil(usek.metru / KATALOG[usek.prvek].nejvetsiDelka - 1e-9);
+  return jinych >= 2 * dilu || (dilu <= 1 && (jinych >= 1 || vKlidu));
+}
+
+/**
  * Díl mostovky celý za koncem trasy (na břehu, „po zemi“): provoz po něm nejde (za koncem
  * trasy chodí po pevné zemi) a zem ho nenese, takže visí z mostu jako konzola a při
  * zkoušce se rozkmitá. Vrací první takový prut (id) a jeho střed; null, když žádný není.

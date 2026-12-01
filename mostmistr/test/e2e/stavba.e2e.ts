@@ -146,6 +146,42 @@ async function tahniMysi(s: Page, od: [number, number], k: [number, number], pre
   await s.mouse.up();
 }
 
+/** Kolik pixelů má na výkresu metr. */
+const meritko = (s: Page): Promise<number> => s.evaluate((volic) => Number(document.querySelector<HTMLCanvasElement>(volic)!.dataset.kamera!.split(";")[2]), PLATNO);
+
+/** Tah myší, který skončí o `vedle` pixelů mimo bod `k` (hráč styčník kousek minul). */
+async function tahniMysiVedle(s: Page, od: [number, number], k: [number, number], vedle: { x: number; y: number }, predPustenim?: () => Promise<void>): Promise<void> {
+  const a = await bodSveta(s, ...od);
+  const b = await bodSveta(s, ...k);
+  await s.mouse.move(a.x, a.y);
+  await s.mouse.down();
+  await s.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 3 });
+  await s.mouse.move(b.x + vedle.x, b.y + vedle.y, { steps: 3 });
+  await snimek(s);
+  await predPustenim?.();
+  await s.mouse.up();
+  await snimek(s);
+}
+
+/** Totéž prstem. */
+async function tahniPrstemVedle(s: Page, protokol: CDPSession, od: [number, number], k: [number, number], vedle: { x: number; y: number }, predZvednutim?: () => Promise<void>): Promise<void> {
+  const a = await bodSveta(s, ...od);
+  const cil = await bodSveta(s, ...k);
+  const b = { x: cil.x + vedle.x, y: cil.y + vedle.y };
+  await dotyk(protokol, "touchStart", [a]);
+  for (let krok = 1; krok <= 4; krok++) await dotyk(protokol, "touchMove", [{ x: a.x + ((b.x - a.x) * krok) / 4, y: a.y + ((b.y - a.y) * krok) / 4 }]);
+  await snimek(s);
+  await predZvednutim?.();
+  await dotyk(protokol, "touchEnd", []);
+  await snimek(s);
+}
+
+/** Pruty daného prvku jako „x;y→x;y“ (konce seřazené), pro porovnání. */
+const prutyPrvku = (most: NavrhMostu, prvek: string): string[] => {
+  const st = new Map(most.stycniky.map((x) => [x.id, x]));
+  return most.pruty.filter((p) => p.prvek === prvek).map((p) => [st.get(p.a)!, st.get(p.b)!].map((b) => `${b.x};${b.y}`).sort().join("→"));
+};
+
 async function klikni(s: Page, misto: [number, number]): Promise<void> {
   const p = await bodSveta(s, ...misto);
   await s.mouse.click(p.x, p.y);
@@ -361,12 +397,107 @@ describe("napojení na pilíř (4-03)", () => {
   }, 120_000);
 });
 
+describe("konec tahu chytá styčník a pilíř z dosahu v pixelech (4-03)", () => {
+  /** 4-03 s mostovkou po 6 m a pylonem −10→0→7→13 m. */
+  const zaklad = (): NavrhMostu => {
+    const k = new Kreslic("4-03");
+    for (let x = 0; x < 60; x += 6) k.prut("mostovka-ocelobeton", [x, 0], [x + 6, 0]);
+    k.prut("pilir", [24, -10], [24, 0]);
+    k.prut("pilir", [24, 0], [24, 7]);
+    k.prut("pilir", [24, 7], [24, 13]);
+    return k.navrh();
+  };
+
+  it("myš: lano puštěné 8 px vedle styčníku mostovky se ho chytí; uprostřed dílu se nepoloží a hra řekne proč; volný bod vedle mostu jde dál", async () => {
+    const { kontext, s } = await novaStranka();
+    await otevri(s, "4-03");
+    await nactiMost(s, zaklad());
+    expect(await pocetPrutu(s)).toBe(13);
+    const m = await meritko(s);
+    // Výchozí přiblížení 4-03 na okně 1280 × 720: metr je kolem 12 px, půl metru míň než 8 px.
+    expect(m).toBeGreaterThan(10);
+    expect(m).toBeLessThan(16);
+    await s.locator('.paleta__prvky [data-prvek="lano"]').click();
+    // Hráč mířil na styčník (48, 0) a minul ho o 8 px vlevo: rastr by dal (47, 0) uprostřed dílu.
+    await tahniMysiVedle(s, [24, 13], [48, 0], { x: -8, y: 0 }, async () => {
+      await s.screenshot({ path: `${SLOZKA}/stavba-konec-vedle-stycniku.png` });
+    });
+    expect(await pocetPrutu(s)).toBe(14);
+    let most = await mostNaVykresu(s);
+    expect(prutyPrvku(most, "lano")).toEqual(["24;13→48;0"]);
+    expect(most.stycniky).toHaveLength(zaklad().stycniky.length);
+    // Konec uprostřed dílu 36–42 m (do styčníků tři metry): lano se nepoloží a hra řekne proč.
+    await tahniMysi(s, [24, 13], [39, 0], async () => {
+      expect(await hlaseni(s)).toContain("Uprostřed prutu styčník není. Doveď tah do jeho konce.");
+      await s.screenshot({ path: `${SLOZKA}/stavba-konec-na-prutu.png` });
+    });
+    expect(await pocetPrutu(s)).toBe(14);
+    expect(await hlaseni(s)).toContain("Uprostřed prutu styčník není. Doveď tah do jeho konce.");
+    expect((await mostNaVykresu(s)).stycniky).toHaveLength(zaklad().stycniky.length);
+    // Volný bod rastru dva metry nad mostovkou (daleko od styčníků) se kreslí jako dřív.
+    await s.locator('.paleta__prvky [data-prvek="ocel-lehka"]').click();
+    await tahniMysi(s, [36, 0], [39, 3]);
+    expect(await pocetPrutu(s)).toBe(15);
+    most = await mostNaVykresu(s);
+    expect(prutyPrvku(most, "ocel-lehka")).toEqual(["36;0→39;3"]);
+    // I volný bod metr od styčníku (42, 0) jde: kurzor přesně na něm je od styčníku dál než dosah.
+    await tahniMysi(s, [39, 3], [42, 1]);
+    expect(prutyPrvku(await mostNaVykresu(s), "ocel-lehka")).toEqual(["36;0→39;3", "39;3→42;1"]);
+    // Lano tažené k pylonu 7 px vedle jeho osy ve výšce 4 m (styčníky pylonu jsou v 0 a 7 m):
+    // chytí se dříku, pilíř se tam rozdělí; dřív skončilo ve vzduchu metr od něj.
+    await s.locator('.paleta__prvky [data-prvek="lano"]').click();
+    await tahniMysiVedle(s, [6, 0], [24, 4], { x: -7, y: 0 }, async () => {
+      expect(await telo(s, "napojeni")).toBe("24;4");
+      await s.screenshot({ path: `${SLOZKA}/stavba-konec-vedle-pylonu.png` });
+    });
+    most = await mostNaVykresu(s);
+    expect(prutyPrvku(most, "lano")).toEqual(["24;13→48;0", "24;4→6;0"]);
+    expect(pilire(most)).toEqual(["-10→0", "0→4", "4→7", "7→13"]);
+    expect(most.stycniky.some((st) => st.x === 23 && st.y === 4)).toBe(false);
+    // Blízký styčník má přednost před dříkem: 7 px vedle osy a 5 px pod hlavou (24, 13) je hlava.
+    await tahniMysiVedle(s, [12, 0], [24, 13], { x: -7, y: 5 });
+    expect(prutyPrvku(await mostNaVykresu(s), "lano")).toEqual(["24;13→48;0", "24;4→6;0", "12;0→24;13"]);
+    await kontext.close();
+  }, 180_000);
+
+  it("telefon: lano tažené prstem 3 px vedle osy pylonu se chytí pylonu, 8 px vedle styčníku mostovky styčníku", async () => {
+    const { kontext, s } = await telefon();
+    const protokol = await kontext.newCDPSession(s);
+    await otevri(s, "4-03");
+    await nactiMost(s, zaklad());
+    expect(await pocetPrutu(s)).toBe(13);
+    const m = await meritko(s);
+    // Celý výkres 4-03 v okně telefonu: metr je pár pixelů, bod rastru prstem trefit nejde.
+    expect(m).toBeLessThan(6);
+    await s.locator('.paleta__prvky [data-prvek="lano"]').tap();
+    await s.evaluate(() => window.scrollTo(0, 0));
+    await snimek(s);
+    // Z mostovky k pylonu ve výšce 8 m, prst 3 px vpravo od osy: chytí se styčníku pylonu v 7 m
+    // (v dosahu prstu je vždycky některý styčník a ten má přednost před dříkem).
+    await tahniPrstemVedle(s, protokol, [48, 0], [24, 8], { x: 3, y: 0 }, async () => {
+      await s.screenshot({ path: `${SLOZKA}/stavba-telefon-konec-vedle-pylonu.png` });
+    });
+    expect(await pocetPrutu(s)).toBe(14);
+    let most = await mostNaVykresu(s);
+    expect(prutyPrvku(most, "lano")).toEqual(["24;7→48;0"]);
+    expect(most.stycniky).toHaveLength(zaklad().stycniky.length);
+    // Z hlavy pylonu k mostovce, prst 8 px vedle styčníku (6, 0) a 4 px nad mostovkou.
+    await tahniPrstemVedle(s, protokol, [24, 13], [6, 0], { x: 8, y: -4 });
+    most = await mostNaVykresu(s);
+    expect(prutyPrvku(most, "lano")).toEqual(["24;7→48;0", "24;13→6;0"]);
+    expect(most.stycniky).toHaveLength(zaklad().stycniky.length);
+    await nepretika(s);
+    await s.screenshot({ path: `${SLOZKA}/stavba-telefon-konec-po.png` });
+    await kontext.close();
+  }, 120_000);
+});
+
 describe("Delete u styčníku vybraného přídavkem (5-02)", () => {
   // Most pro průchod 5-02: laděný tlumič ve styčníku mostovky (16, 0).
   const most = RESENI["5-02"]!.pruchod;
   const tlumice = (navrh: NavrhMostu): number => navrh.stycniky.filter((st) => st.tlumic).length;
 
-  it("myš: Delete odebere jen laděný tlumič; styčník vybraný nástrojem Výběr a posun maže s pruty jako dřív", async () => {
+  it("myš: nástrojem Laděný tlumič Delete odebere jen tlumič; styčník bez něj už nemaže", async () => {
     const { kontext, s } = await novaStranka();
     await otevri(s, "5-02");
     await nactiMost(s, most);
@@ -405,13 +536,113 @@ describe("Delete u styčníku vybraného přídavkem (5-02)", () => {
     expect(tlumice(await mostNaVykresu(s))).toBe(0);
     await s.locator(PLATNO).focus();
     await s.keyboard.press("Control+z");
-    // Nástroj Výběr a posun: vybraný styčník Delete smaže i s pruty, jako dřív.
+    await kontext.close();
+  }, 120_000);
+
+  it("myš: Delete u styčníku s tlumičem vybraného nástrojem Výběr nebo při kreslení odebere napřed tlumič a řekne to; styčník smaže až další Delete", async () => {
+    // Hraní 5-02: svítí panel tlumiče, Delete tiše smazal styčník i s díly mostovky.
+    const { kontext, s } = await novaStranka();
+    await otevri(s, "5-02");
+    await nactiMost(s, most);
+    const prutu = most.pruty.length;
+    const rada = s.locator('[data-udaj="rada-stavby"]');
+    const smazat = s.locator('.paleta [data-akce="smazat"]');
+    for (const nastroj of ["vyber", "kresleni"] as const) {
+      await s.locator(PLATNO).focus();
+      if (nastroj === "vyber") await s.keyboard.press("v");
+      await klikni(s, [16, 0]);
+      // Řádek rad říká, co Delete udělá.
+      expect(await rada.getAttribute("data-rada")).toBe("vybranaZatez");
+      expect(await udaj(s, "rada-stavby")).toContain("Del: odebere závaží nebo tlumič, podruhé i styčník");
+      await radaSeVejde(s);
+      await s.keyboard.press("Delete");
+      // Most stojí celý, styčník zůstal vybraný a hra řekla, co zmizelo a co bude dál.
+      expect(await pocetPrutu(s)).toBe(prutu);
+      expect(await hlaseni(s)).toBe("Tlumič je pryč. Další smazání vezme i styčník.");
+      expect(await smazat.isEnabled()).toBe(true);
+      expect(await rada.getAttribute("data-rada")).not.toBe("vybranaZatez");
+      if (nastroj === "vyber") await s.screenshot({ path: `${SLOZKA}/stavba-delete-napred-tlumic.png` });
+      // Druhý Delete (tlačítkem Smazat) vezme styčník i s pruty, jako dřív.
+      await smazat.click();
+      expect(await pocetPrutu(s)).toBeLessThan(prutu);
+      expect(await hlaseni(s)).toBe("");
+      expect((await mostNaVykresu(s)).stycniky.some((st) => st.x === 16 && st.y === 0)).toBe(false);
+      // Dva kroky Zpět: první vrátí styčník s pruty (tlumič ještě ne), druhý tlumič.
+      await s.locator(PLATNO).focus();
+      await s.keyboard.press("Control+z");
+      let naVykresu = await mostNaVykresu(s);
+      expect(naVykresu.pruty).toHaveLength(prutu);
+      expect(naVykresu.stycniky).toHaveLength(most.stycniky.length);
+      expect(tlumice(naVykresu)).toBe(0);
+      await s.locator(PLATNO).focus();
+      await s.keyboard.press("Control+z");
+      naVykresu = await mostNaVykresu(s);
+      expect(naVykresu.pruty).toHaveLength(prutu);
+      expect(tlumice(naVykresu)).toBe(1);
+      await s.locator(PLATNO).focus();
+      await s.keyboard.press("Escape");
+      if (nastroj === "vyber") await s.keyboard.press("v");
+    }
+    // Kliknutí na bednu tlumiče (visí metr pod styčníkem) vybere jeho styčník: kreslením i Výběrem.
+    const bedna = await bodSveta(s, 16, -1);
+    for (const nastroj of ["kresleni", "vyber"] as const) {
+      await s.locator(PLATNO).focus();
+      if (nastroj === "vyber") await s.keyboard.press("v");
+      await s.mouse.click(bedna.x, bedna.y + 5);
+      expect(await rada.getAttribute("data-rada")).toBe("vybranaZatez");
+      expect(await smazat.isEnabled()).toBe(true);
+      if (nastroj === "vyber") await s.screenshot({ path: `${SLOZKA}/stavba-klik-na-tlumic.png` });
+      await s.keyboard.press("Backspace");
+      expect(await pocetPrutu(s)).toBe(prutu);
+      expect(tlumice(await mostNaVykresu(s))).toBe(0);
+      await s.locator(PLATNO).focus();
+      await s.keyboard.press("Control+z");
+      await s.keyboard.press("Escape");
+      if (nastroj === "vyber") await s.keyboard.press("v");
+    }
+    // Nástrojem Laděný tlumič vybere kliknutí na bednu taky (a druhý tlumič nepřidá).
+    await s.locator('.paleta__prvky button[data-pridavek="ladeny"]').click();
+    await s.mouse.click(bedna.x, bedna.y + 5);
+    expect(await smazat.isEnabled()).toBe(true);
+    expect(tlumice(await mostNaVykresu(s))).toBe(1);
+    // Styčník bez tlumiče a výběr dvou styčníků se mažou rovnou, bez mezikroku.
+    await s.locator(PLATNO).focus();
     await s.keyboard.press("Escape");
-    await s.keyboard.press("v");
-    await klikni(s, [16, 0]);
+    await klikni(s, [12, 1]);
     await s.keyboard.press("Delete");
     expect(await pocetPrutu(s)).toBeLessThan(prutu);
-    expect((await mostNaVykresu(s)).stycniky.some((st) => st.x === 16 && st.y === 0)).toBe(false);
+    expect(await hlaseni(s)).toBe("");
+    await kontext.close();
+  }, 180_000);
+
+  it("myš: závaží vybraného styčníku (2-03) Delete odebere napřed, i po kliknutí na jeho bednu", async () => {
+    const { kontext, s } = await novaStranka();
+    await otevri(s, "2-03");
+    const lavka = RESENI["2-03"]!.pruchod;
+    await nactiMost(s, lavka);
+    const prutu = lavka.pruty.length;
+    const seZavazim = (navrh: NavrhMostu): number => navrh.stycniky.filter((st) => (st.zavazi ?? 0) > 0).length;
+    expect(seZavazim(lavka)).toBe(3);
+    // Při kreslení: kliknutí na styčník (16, 0) ho vybere; svítí u něj panel závaží.
+    await klikni(s, [16, 0]);
+    expect(await s.locator('[data-udaj="rada-stavby"]').getAttribute("data-rada")).toBe("vybranaZatez");
+    await s.screenshot({ path: `${SLOZKA}/stavba-zavazi-vybrane.png` });
+    await s.keyboard.press("Delete");
+    expect(await pocetPrutu(s)).toBe(prutu);
+    expect(await hlaseni(s)).toBe("Závaží je pryč. Další smazání vezme i styčník.");
+    let naVykresu = await mostNaVykresu(s);
+    expect(seZavazim(naVykresu)).toBe(2);
+    expect(naVykresu.stycniky).toHaveLength(lavka.stycniky.length);
+    await s.screenshot({ path: `${SLOZKA}/stavba-zavazi-pryc.png` });
+    // Kliknutí na bednu závaží pod styčníkem (12, 0) vybere ten styčník.
+    const stycnik = await bodSveta(s, 12, 0);
+    await s.mouse.click(stycnik.x, stycnik.y + 11);
+    expect(await s.locator('[data-udaj="rada-stavby"]').getAttribute("data-rada")).toBe("vybranaZatez");
+    await s.keyboard.press("Delete");
+    naVykresu = await mostNaVykresu(s);
+    expect(seZavazim(naVykresu)).toBe(1);
+    expect(naVykresu.pruty).toHaveLength(prutu);
+    expect(naVykresu.stycniky.some((st) => st.x === 12 && st.y === 0)).toBe(true);
     await kontext.close();
   }, 120_000);
 
@@ -503,6 +734,25 @@ describe("Delete u styčníku vybraného přídavkem (5-02)", () => {
     expect(tlumice(naVykresu)).toBe(0);
     expect(naVykresu.stycniky).toHaveLength(most.stycniky.length);
     await nepretika(s);
+    // Nástroj Výběr a posun: ťuknutí na styčník s tlumičem a Smazat v liště vezme napřed tlumič
+    // a řekne to; styčník až podruhé.
+    await s.locator('#obrazovka-uroven .lista [data-akce="zpet-rychle"]').tap();
+    expect(tlumice(await mostNaVykresu(s))).toBe(1);
+    await rozbalPaletu(s);
+    await s.locator('.paleta [data-akce="vyber"]').tap();
+    await s.evaluate(() => window.scrollTo(0, 0));
+    await snimek(s);
+    await tukni(s, protokol, [16, 0]);
+    expect(await smazat.isEnabled()).toBe(true);
+    await smazat.tap();
+    expect(await pocetPrutu(s)).toBe(prutu);
+    expect(await hlaseni(s)).toBe("Tlumič je pryč. Další smazání vezme i styčník.");
+    expect(tlumice(await mostNaVykresu(s))).toBe(0);
+    await nepretika(s);
+    await s.screenshot({ path: `${SLOZKA}/stavba-telefon-delete-napred-tlumic.png` });
+    expect(await smazat.isEnabled()).toBe(true);
+    await smazat.tap();
+    expect(await pocetPrutu(s)).toBeLessThan(prutu);
     await kontext.close();
   }, 120_000);
 });
@@ -528,17 +778,31 @@ describe("mezera u břehu: Dotáhnout k břehu (1-02)", () => {
     await nactiMost(s, bezKonce);
     const prutu = bezKonce.pruty.length;
     expect(await pocetPrutu(s)).toBe(prutu);
-    // Při stavbě se o mezeře ještě nemluví (most může být rozestavěný) a tlačítko v pruhu není.
-    expect(await telo(s, "mezera")).toBeNull();
+    // Mostovce chybí poslední díl a hráč už staví vzpěry: značka i nabídka svítí hned při stavbě
+    // (hraní 1-02: hra do první zkoušky mlčela). Hlášení s tlačítkem říká totéž co popisek
+    // značky, takže značka je zatím jen kroužek.
+    await s.locator(DOTAHNOUT).waitFor({ state: "visible" });
+    expect(await telo(s, "mezera")).toBe(`breh;${mezera.od};0`);
+    expect(await hlaseni(s)).toContain(`Mostovce chybí k břehu ${mezera.do - mezera.od} m.`);
+    expect(await s.locator('[data-udaj="hlaseni"]').getAttribute("data-mezera")).toBe("dotahnout");
+    await s.screenshot({ path: `${SLOZKA}/stavba-mezera-pred-zkouskou.png` });
     // Zkouška se spustí i s mezerou; hlášení ji jmenuje a nabízí dotažení.
     await s.locator('#obrazovka-uroven [data-akce="zkouska"]').click();
     await s.locator(DOTAHNOUT).waitFor({ state: "visible" });
     expect(await hlaseni(s)).toContain(`od ${mezera.od} m do ${mezera.do} m chybí mostovka`);
     await s.screenshot({ path: `${SLOZKA}/stavba-mezera-zkouska.png` });
+    // Věta o prvním pádu hlášení vystřídá, ale tlačítko nevezme a neříká „nebo je moc prověšená“.
+    await expect.poll(() => hlaseni(s), { timeout: 60_000 }).toContain("Jako první tu někdo spadl z mostu: mostovka tu chybí.");
+    expect(await s.locator(DOTAHNOUT).isVisible()).toBe(true);
+    expect(await hlaseni(s)).not.toContain("prověšená");
+    await s.screenshot({ path: `${SLOZKA}/stavba-mezera-pad.png` });
     await s.locator('body[data-zkouska="hotovo"], body[data-zkouska="chyba"]').waitFor({ timeout: 150_000 });
+    // Tlačítko drží až do výsledku.
+    expect(await s.locator(DOTAHNOUT).isVisible()).toBe(true);
     await naKonec(s);
     expect(await s.locator('[data-udaj="verdikt"]').getAttribute("data-stav")).toBe("neobstal");
     expect(await telo(s, "kod-priciny")).toBe("mezera");
+    expect(await telo(s, "pricina")).toBe(`Mostovce chybí k břehu ${mezera.do - mezera.od} m. Nejdřív ji dotáhni.`);
     // Pruh výsledku: příčinou je mezera, Dotáhnout k břehu je hlavní tlačítko, Upravit most vedle něj.
     const vPruhu = s.locator(V_PRUHU);
     expect(await vPruhu.isVisible()).toBe(true);
@@ -594,6 +858,105 @@ describe("mezera u břehu: Dotáhnout k břehu (1-02)", () => {
     expect(new Set(nabidky.map((u) => u.data?.kde))).toEqual(new Set(["zkouska", "vysledek", "stavba"]));
     const zmeny = (await udalostiHrace(hrac)).filter((u) => u.druh === "stavba.zmena" && u.data?.co === "dotazeni");
     expect(zmeny).toHaveLength(3);
+    await kontext.close();
+  }, 300_000);
+
+  it("myš: mostovce chybí poslední díl: značka a nabídka přijdou, když výkres chvíli stojí; uprostřed kreslení, s víc chybějícími díly a při vedení v 1-01 ne", async () => {
+    const { kontext, s } = await novaStranka();
+    await otevri(s, "1-02");
+    // Mostovka jedním tahem z levé opěry do 8 m (dva díly): hráč kreslí dál, hra mlčí.
+    await tahniMysi(s, [0, 0], [8, 0]);
+    expect(await pocetPrutu(s)).toBe(2);
+    expect(await telo(s, "mezera")).toBeNull();
+    await s.waitForTimeout(1500);
+    expect(await telo(s, "mezera")).toBeNull();
+    expect(await s.locator(DOTAHNOUT).count()).toBe(0);
+    // Po pár vteřinách klidu: značka v místě, kde mostovka končí, a hlášení s tlačítkem.
+    await expect.poll(() => telo(s, "mezera"), { timeout: 8000 }).toBe("breh;8;0");
+    await s.locator(DOTAHNOUT).waitFor({ state: "visible" });
+    expect(await hlaseni(s)).toContain("Mostovce chybí k břehu 4 m.");
+    expect(await s.locator('[data-udaj="hlaseni"]').getAttribute("data-mezera")).toBe("dotahnout");
+    await snimek(s);
+    await s.screenshot({ path: `${SLOZKA}/stavba-mezera-klid.png` });
+    // Hráč staví dál (vzpěra): hlášení zmizí, značka zůstane a dostane popisek; nabídka se neopakuje.
+    await s.locator('.paleta__prvky [data-prvek="drevo-lehke"]').click();
+    await tahniMysi(s, [2, -3], [4, 0]);
+    expect(await pocetPrutu(s)).toBe(3);
+    expect(await telo(s, "mezera")).toBe("breh;8;0");
+    expect(await s.locator(DOTAHNOUT).count()).toBe(0);
+    await snimek(s);
+    await s.screenshot({ path: `${SLOZKA}/stavba-mezera-znacka-s-popiskem.png` });
+    // Tah mostovky puštěný metr před břehem (0–11 m) v témž přiblížení: chybí metr a po chvíli se ozve.
+    await s.locator(PLATNO).focus();
+    await s.keyboard.press("Control+z");
+    await s.keyboard.press("Control+z");
+    expect(await pocetPrutu(s)).toBe(0);
+    await s.locator('.paleta__prvky [data-prvek="mostovka-drevo"]').click();
+    await tahniMysi(s, [0, 0], [11, 0]);
+    expect(await pocetPrutu(s)).toBe(3);
+    expect(await telo(s, "mezera")).toBeNull();
+    await expect.poll(() => telo(s, "mezera"), { timeout: 8000 }).toBe("breh;11;0");
+    expect(await hlaseni(s)).toContain("Mostovce chybí k břehu 1 m.");
+    // Mostovka jen 0–4 m (chybí dva díly): hráč zjevně teprve začal, hra mlčí i po čekání.
+    await s.locator(PLATNO).focus();
+    await s.keyboard.press("Control+z");
+    await tahniMysi(s, [0, 0], [4, 0]);
+    expect(await pocetPrutu(s)).toBe(1);
+    await s.waitForTimeout(5000);
+    expect(await telo(s, "mezera")).toBeNull();
+    expect(await s.locator(DOTAHNOUT).count()).toBe(0);
+    // 1-03 (trasa 16 m): mostovka 0–12 m, chybí čtyřmetrový díl.
+    await otevri(s, "1-03");
+    await tahniMysi(s, [0, 0], [12, 0]);
+    expect(await pocetPrutu(s)).toBe(3);
+    await expect.poll(() => telo(s, "mezera"), { timeout: 8000 }).toBe("breh;12;0");
+    await s.locator(DOTAHNOUT).waitFor({ state: "visible" });
+    await kontext.close();
+    // 1-01 s vedením (nový hráč): chybí druhý díl mostovky, ale další krok ukazuje vedení.
+    const novacek = await novaStranka();
+    await otevri(novacek.s, "1-01");
+    await tahniMysi(novacek.s, [0, 0], [4, 0]);
+    expect(await pocetPrutu(novacek.s)).toBe(1);
+    expect(await telo(novacek.s, "vedeni")).not.toBeNull();
+    await novacek.s.waitForTimeout(5000);
+    expect(await telo(novacek.s, "mezera")).toBeNull();
+    expect(await novacek.s.locator(DOTAHNOUT).count()).toBe(0);
+    await novacek.kontext.close();
+  }, 180_000);
+
+  it("myš: most s mezerou u levého břehu, který se složí: pruh radí dotažení, to je hlavní tlačítko, a po něm most projde", async () => {
+    // Hraní v telefonu: díly 12→8→4 a vzpěry, bez dílu 0–4 se most složí. Pruh radil šikmý prut.
+    const kr = new Kreslic("1-02");
+    kr.prut("mostovka-drevo", [12, 0], [8, 0]);
+    kr.prut("mostovka-drevo", [8, 0], [4, 0]);
+    kr.prut("drevo-lehke", [10, -3], [8, 0]);
+    kr.prut("drevo-lehke", [2, -3], [4, 0]);
+    const { kontext, s } = await novaStranka();
+    await otevri(s, "1-02");
+    await nactiMost(s, kr.navrh());
+    expect(await telo(s, "mezera")).toBe("breh;4;0");
+    await s.locator('#obrazovka-uroven [data-akce="zkouska"]').click();
+    await s.locator(DOTAHNOUT).waitFor({ state: "visible" });
+    // Věta záběru o složení tlačítko nevezme.
+    await s.locator('body[data-zaber="bezi"]').waitFor({ timeout: 60_000 });
+    expect(await s.locator(DOTAHNOUT).isVisible()).toBe(true);
+    await s.screenshot({ path: `${SLOZKA}/stavba-mezera-slozeni-zaber.png` });
+    await s.locator('body[data-zkouska="hotovo"], body[data-zkouska="chyba"]').waitFor({ timeout: 150_000 });
+    await naKonec(s);
+    expect(await s.locator('[data-udaj="verdikt"]').getAttribute("data-stav")).toBe("neobstal");
+    expect(await telo(s, "kod-priciny")).toBe("slozeni");
+    expect(await telo(s, "pricina")).toBe("Mostovce chybí k břehu 4 m. Nejdřív ji dotáhni.");
+    expect(await udaj(s, "vysledek-veta")).not.toContain("šikmý prut");
+    const vPruhu = s.locator(V_PRUHU);
+    expect(await vPruhu.evaluate((t) => t.classList.contains("tlacitko--hlavni"))).toBe(true);
+    expect(await s.locator('.vysledek__pruh [data-akce="upravit"]').evaluate((t) => t.classList.contains("tlacitko--hlavni"))).toBe(false);
+    await s.screenshot({ path: `${SLOZKA}/stavba-mezera-slozeni-vysledek.png` });
+    await vPruhu.click();
+    expect(await telo(s, "rezim")).toBe("stavba");
+    expect(await pocetPrutu(s)).toBe(5);
+    await pustADopocitej(s);
+    await naKonec(s);
+    expect(await s.locator('[data-udaj="verdikt"]').getAttribute("data-stav")).toBe("obstal");
     await kontext.close();
   }, 300_000);
 
@@ -660,6 +1023,30 @@ describe("mezera u břehu: Dotáhnout k břehu (1-02)", () => {
     const platno = (await s.locator(PLATNO).boundingBox())!;
     expect(pruh.height).toBeLessThan(platno.height / 2);
     await s.screenshot({ path: `${SLOZKA}/stavba-1000-mezera-vysledek.png` });
+    await kontext.close();
+  }, 240_000);
+
+  it("telefon: po návratu ke stavbě svítí hlášení s tlačítkem a značka mezery je jen kroužek, ne druhý text o tomtéž", async () => {
+    const { kontext, s } = await telefon();
+    await otevri(s, "1-02");
+    await nactiMost(s, bezKonce);
+    await s.locator('#obrazovka-uroven [data-akce="zkouska"]').tap();
+    await s.locator('body[data-zkouska="hotovo"], body[data-zkouska="chyba"]').waitFor({ timeout: 150_000 });
+    await s.locator('[data-akce="na-konec"]').tap();
+    await s.locator(".vysledek").waitFor({ state: "visible" });
+    await s.locator('.vysledek__pruh [data-akce="upravit"]').tap();
+    expect(await telo(s, "rezim")).toBe("stavba");
+    await s.locator(DOTAHNOUT).waitFor({ state: "visible" });
+    expect(await telo(s, "mezera")).toBe("breh;8;0");
+    expect(await s.locator('[data-udaj="hlaseni"]').getAttribute("data-mezera")).toBe("dotahnout");
+    expect(await jeVOkne(s, DOTAHNOUT)).toBe(true);
+    await snimek(s);
+    await s.screenshot({ path: `${SLOZKA}/stavba-telefon-mezera-po-navratu.png` });
+    // Hlášení zabere nejvýš čtvrtinu výkresu.
+    const pole = (await s.locator('[data-udaj="hlaseni"]').boundingBox())!;
+    const platno = (await s.locator(PLATNO).boundingBox())!;
+    expect(pole.height).toBeLessThan(platno.height / 4);
+    await nepretika(s);
     await kontext.close();
   }, 240_000);
 

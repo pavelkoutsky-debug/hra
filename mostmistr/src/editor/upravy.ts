@@ -75,6 +75,24 @@ export function pilirV(navrh: NavrhMostu, bod: Bod, mimoSmer?: Bod): PrutNavrhu 
 }
 
 /**
+ * Pruty jiné než pilíř, na jejichž těle bod rastru leží (na ose, mimo oba konce). Uprostřed
+ * takového prutu styčník není a nic se tam s ním nespojí; jen pilíř jde napojit kdekoli.
+ */
+export function prutyPresBod(navrh: NavrhMostu, bod: Bod): PrutNavrhu[] {
+  const podleId = new Map(navrh.stycniky.map((s) => [s.id, s]));
+  return navrh.pruty.filter((p) => {
+    if (KATALOG[p.prvek].druh === "pilir") return false;
+    const a = podleId.get(p.a);
+    const b = podleId.get(p.b);
+    if (!a || !b) return false;
+    const ux = b.x - a.x;
+    const uy = b.y - a.y;
+    const podel = ux * (bod.x - a.x) + uy * (bod.y - a.y);
+    return ux * (bod.y - a.y) - uy * (bod.x - a.x) === 0 && podel > 0 && podel < ux * ux + uy * uy;
+  });
+}
+
+/**
  * Napojí bod rastru na pilíř, uvnitř jehož dílu leží: díl tam rozdělí na dva díly téhož prvku
  * se styčníkem v tom bodě (když tam styčník už je a díl jím jen procházel, použije ho). Betonový
  * pilíř je monolit, takže dva díly v přímce jsou pořád jeden sloup (zkouška vyjde skoro stejně;
