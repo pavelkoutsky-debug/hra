@@ -1062,6 +1062,8 @@ export const EN: Readonly<Record<KlicTextu, string>> = {
   // Proč něco nejde nakreslit nebo zkoušet
   "stavba.mostovkaZkracena": "The deck ends at the edge of the bank: beyond it the route runs on the ground.",
   "stavba.zPrazdna": "Drag a member from an anchor or a joint of the bridge. Dragging from empty space only selects.",
+  "stavba.zPrutu": "There is no joint in the middle of a member. Drag from its end.",
+  "stavba.zPrutu.pilir": "There is no joint in the middle of a member. Drag from its end, or from a pier: a pier takes a connection at any height.",
   "duvod.jina-uroven": "This bridge belongs to a different level.",
   "duvod.stycnik-mimo-vyrez": "You cannot build outside the drawing.",
   "duvod.stycnik-v-zakazane-zone": "The bridge must not pass through the no-build zone.",

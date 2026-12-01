@@ -1704,6 +1704,14 @@ export function spustUroven(
     return t(`duvod.${duvod}`);
   }
 
+  /** Háček pro testy: kde se rozdělaný tah chytil pilíře (`body[data-napojeni]`: x;y, víc míst odděluje „|“). */
+  function oznacNapojeni(): void {
+    const tah = editor.tah;
+    const mista = tah?.druh === "prut" ? (tah.napojeni ?? []) : [];
+    if (mista.length > 0) document.body.dataset.napojeni = mista.map((b) => `${b.x};${b.y}`).join("|");
+    else delete document.body.dataset.napojeni;
+  }
+
   /** Řekne, proč rozdělaný tah nepůjde dokončit; jinak hlášení o tahu skryje. */
   function hlasTah(): void {
     const tah = editor.tah;
@@ -2206,6 +2214,8 @@ export function spustUroven(
       data.k = [prut.k.x, prut.k.y];
       // Dlouhý tah rozdělený na díly: kolik prutů z něj vzniklo.
       if (prut.dilu) data.dilu = prut.dilu;
+      // Tah napojený na pilíř mimo jeho styčníky: v kolika místech se pilíř rozdělil.
+      if (prut.napojeno) data.napojeno = prut.napojeno;
     }
     // Posun styčníků: kolik se jich pohnulo, o kolik metrů a jestli tažením, nebo šipkou.
     const posun = editor.posledniPosun;
@@ -6637,6 +6647,7 @@ export function spustUroven(
         }
         if (rezim !== "stavba" || !editor.tah) return;
         editor.tahni(obrazNaSvet(kamera, platno.rozmer, misto));
+        oznacNapojeni();
         hlasTah();
         obnovPohled();
       },
@@ -6666,6 +6677,7 @@ export function spustUroven(
         const zkraceno = editor.tah?.druh === "prut" && editor.tah.zkraceno === true;
         const nadbytecny = zkracenyNadbytecne(editor.tah);
         const zmeneno = editor.pust();
+        oznacNapojeni();
         if (zkraceno && (zmeneno || nadbytecny || !editor.posledniDuvod)) {
           ukazHlaseni(t("stavba.mostovkaZkracena"), "info", false);
         } else if (tahl && editor.posledniDuvod) {
@@ -6673,6 +6685,10 @@ export function spustUroven(
         } else if (zmeneno && editor.posledniPosun?.zPodpory) {
           // Styčník odtažený z podpory: most se o ni přestal opírat a na výkresu to není vidět.
           ukazHlaseni(t("posun.zPodpory"), "varovani", false);
+        } else if (ram && nastroj === "kresleni" && editor.posledniMimo === "na-prutu") {
+          // Tah z těla prutu (ne ze styčníku) prut nezačne, jen vybírá: hráč se chtěl napojit
+          // uprostřed prutu. Řekni proč; kde úroveň má pilíře, i to, že pilíř napojit jde.
+          ukazHlaseni(t(uroven.povolenePrvky.some((id) => KATALOG[id].druh === "pilir") ? "stavba.zPrutu.pilir" : "stavba.zPrutu"), "info", true);
         } else if (
           ram &&
           nastroj === "kresleni" &&
@@ -6689,6 +6705,7 @@ export function spustUroven(
       zruseni: () => {
         brnk = null;
         editor.zrusTah();
+        oznacNapojeni();
       },
       // Přídavky, budič a výběr prutu při zkoušce jednají hned stiskem: u dotyku až ťuknutím.
       okamzity: () => rezim === "zkouska" || nastroj === "budic" || jePridavek(nastroj),

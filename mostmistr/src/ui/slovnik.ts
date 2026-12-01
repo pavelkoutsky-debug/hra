@@ -1032,6 +1032,8 @@ const CS = {
   // Proč něco nejde nakreslit nebo zkoušet
   "stavba.mostovkaZkracena": "Mostovka končí na kraji břehu: dál vede cesta po zemi.",
   "stavba.zPrazdna": "Prut táhni z kotvy nebo ze styčníku mostu. Tah z prázdného místa jen vybírá.",
+  "stavba.zPrutu": "Uprostřed prutu styčník není. Táhni z jeho konce.",
+  "stavba.zPrutu.pilir": "Uprostřed prutu styčník není. Táhni z jeho konce, nebo z pilíře: ten jde napojit v libovolné výšce.",
   "duvod.jina-uroven": "Tento most patří k jiné úrovni.",
   "duvod.stycnik-mimo-vyrez": "Mimo výkres se stavět nedá.",
   "duvod.stycnik-v-zakazane-zone": "Zakázanou zónou most vést nesmí.",
