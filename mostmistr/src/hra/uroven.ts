@@ -2276,7 +2276,7 @@ export function spustUroven(
   /**
    * Jakmile mostovka vede po všech trasách od břehu k břehu, vybere se místo ní nejlevnější prut
    * úrovně. Mostovka je v paletě první a nováček z ní jinak postaví i podpěry: most pak stojí
-   * víc než rozpočet a zkouška se nepustí (26. 11. 2026 v 1-01 až 1-05 u třetiny hráčů).
+   * víc než rozpočet (26. 11. 2026 hra kvůli tomu v 1-01 až 1-05 nepustila zkoušku třetině hráčů).
    * Platí v úrovních kampaně, dokud je hráč neprošel (kdo úroveň prošel, přestavuje most
    * a mostovku v ruce má schválně), ne v pískovišti, v komisi, u hosta z odkazu a u mostu,
    * který se zvedá (mostovka za opěrou tam bývá rameno křídla). Jen jednou za návštěvu a jen
