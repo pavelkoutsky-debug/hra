@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { cenaNavrhu, cenaPrutu } from "../src/data/cena";
 import { KATALOG, vlastnostiPrutu, type IdPrvku } from "../src/data/katalog";
 import { Kreslic } from "../src/data/kreslic";
+import { vymenaMostovky } from "../src/data/mezery";
 import { zkontrolujNavrh, type NavrhMostu } from "../src/data/navrh";
+import { ID_SANDBOXU, urovenSandboxu, vychoziSandbox } from "../src/data/sandbox";
 import { BEZ_MEDAILI, vylepsiRekord } from "../src/data/ulozeni";
 import type { Uroven } from "../src/data/uroven";
 import { Editor } from "../src/editor/editor";
@@ -17,7 +19,7 @@ import type { VysledekZkousky, ZpravaZeZkousky } from "../src/zkouska/protokol";
 import { urovenRegrese } from "../src/zkouska/regrese";
 import { ZKOUSKA_DO_ZLOMU } from "../src/zkouska/zlom";
 import { Zkouska } from "../src/zkouska/zkouska";
-import { navrhniZlevneni, nejdrazsiPruty, odhadVyuzitiPoVymene, REZERVA_ZLEVNENI, type NamahaniPrutu } from "../src/zkouska/zlevneni";
+import { navrhniZlevneni, nejdrazsiPruty, odhadVyuzitiPoVymene, REZERVA_VE_SVARU, REZERVA_ZLEVNENI, type NamahaniPrutu } from "../src/zkouska/zlevneni";
 import { nactiKampan, nasadaUrovne } from "../urovne/index";
 import { RESENI } from "../urovne/reseni";
 
@@ -243,6 +245,70 @@ describe("zlevnění mostu nad rozpočtem podle zkoušky", () => {
     expect(nakonec.obalka[poradi]!.vyuziti).toBeLessThanOrEqual(druhe.vymeny[0]!.odhad + 0.05);
   }, 120_000);
 
+  it("1-05: most autora celý z těžkého trámu se do rozpočtu dostane jedním zlevněním a pak projde", () => {
+    const u = uroven("1-05");
+    const drahy = celyZTezkehoDreva("1-05");
+    const pred = zkousej(u, drahy);
+    expect(pred.nadRozpoctem).toMatchObject({ obstal: true });
+    const zlevneni = navrhniZlevneni(drahy, u, pred.obalka)!;
+    expect(zlevneni.vRozpoctu).toBe(true);
+    // Kloubový most: omezení pro svary se ho netýká a mez je pořád `REZERVA_ZLEVNENI`.
+    expect(Math.max(...zlevneni.vymeny.map((v) => v.odhad))).toBeLessThanOrEqual(REZERVA_ZLEVNENI);
+    const po = zkousej(u, sPrvky(drahy, zlevneni.vymeny));
+    expect(po).toMatchObject({ pruchod: true, nadRozpoctem: null, poruseni: 0, neporuseny: true });
+  }, 120_000);
+
+  it("svařený rám: v jednom svaru změní nejvýš jeden prut a jen s větší rezervou; most se pak nepoláme", () => {
+    // Pískoviště: údolí 12 m, silnice, jedno auto, rozpočet 66 000 Kč. Svařené vzpínadlo z těžkého
+    // trámu pod mostovkou: šikmina, dolní pás, šikmina a dva sloupky, svary v obou dolních styčnících.
+    // Odhad počítá každý prut zvlášť; čtyři pruty naráz (odhady 47, 48, 67 a 69 %) rám změkčily
+    // tak, že další zkouška měla osm porušení.
+    const u = urovenSandboxu({ ...vychoziSandbox(), rozpeti: 12, hloubka: 8, druh: "silnice", voda: false, zaklady: 0, provoz: [{ druh: "auto", pocet: 1, smer: 1, cas: 0 }], rozpocet: 66_000 });
+    const k = new Kreslic(ID_SANDBOXU);
+    for (const x of [0, 4, 8]) k.prut("mostovka-drevo", [x, 0], [x + 4, 0]);
+    const sikminy = [k.prut("drevo-tezke", [0, 0], [4, -2]), k.prut("drevo-tezke", [8, -2], [12, 0])];
+    const pas = k.prut("drevo-tezke", [4, -2], [8, -2]);
+    const sloupky = [k.prut("drevo-tezke", [4, 0], [4, -2]), k.prut("drevo-tezke", [8, 0], [8, -2])];
+    const svary = [k.bod(4, -2, { svar: true }), k.bod(8, -2, { svar: true })];
+    let navrh = k.navrh();
+    let vysledek = zkousej(u, navrh);
+    expect(vysledek.nadRozpoctem).toEqual({ oKolik: 20_444, obstal: true });
+    expect(vysledek.neporuseny).toBe(true);
+    // Stejná čísla bez svarů: pruty mají klouby na obou koncích a omezení na ně neplatí (obě
+    // šikminy a oba sloupky naráz, jako dřív i ve svarech).
+    const bezSvaru: NavrhMostu = { ...navrh, stycniky: navrh.stycniky.map(({ svar: _svar, ...st }) => st) };
+    expect(navrhniZlevneni(bezSvaru, { ...u, rozpocet: 1 }, vysledek.obalka)!.vymeny.map((v) => v.prut).sort()).toEqual([...sikminy, ...sloupky].sort());
+
+    const menene: number[][] = [];
+    for (let kolo = 1; kolo <= 6; kolo++) {
+      // I kdyby hra chtěla vyměnit všechno, co jde (rozpočet 1 Kč): v jednom svaru nejvýš jeden prut.
+      for (const uu of [u, { ...u, rozpocet: 1 }]) {
+        const z = navrhniZlevneni(navrh, uu, vysledek.obalka);
+        for (const st of svary) {
+          const veSvaru = (z?.vymeny ?? []).filter((v) => navrh.pruty.some((p) => p.id === v.prut && (p.a === st || p.b === st)));
+          expect(veSvaru.length).toBeLessThanOrEqual(1);
+        }
+        for (const v of z?.vymeny ?? []) expect(v.odhad).toBeLessThanOrEqual(REZERVA_VE_SVARU);
+      }
+      const zlevneni = navrhniZlevneni(navrh, u, vysledek.obalka);
+      if (!zlevneni) break;
+      menene.push(zlevneni.vymeny.map((v) => v.prut));
+      const e = new Editor(u, navrh);
+      expect(e.vymenPrvky(zlevneni.vymeny)).toMatchObject({ vymeneno: zlevneni.vymeny.length, zustalo: 0 });
+      navrh = e.navrh;
+      // Další zkouška: most stojí dál a nic se na něm neporušilo, ať už v rozpočtu je, nebo ne.
+      vysledek = zkousej(u, navrh);
+      expect(vysledek).toMatchObject({ poruseni: 0, neporuseny: true, spadlo: 0, prejelo: 1 });
+      expect(vysledek.pruchod || vysledek.nadRozpoctem?.obstal).toBe(true);
+      for (const v of zlevneni.vymeny) expect(vysledek.obalka[navrh.pruty.findIndex((p) => p.id === v.prut)]!.vyuziti).toBeLessThan(REZERVA_ZLEVNENI);
+      if (vysledek.pruchod) break;
+    }
+    // První kolo: jen obě šikminy (každá v jiném svaru); sloupky a pás na rezervu ve svaru nedosáhly.
+    expect(menene[0]).toEqual(expect.arrayContaining(sikminy));
+    expect(menene[0]).toHaveLength(2);
+    expect(menene.flat()).not.toContain(pas);
+  }, 120_000);
+
   it("mostovku nemění, ani když leží mimo cestu: tu hra nabízí vyměnit zvlášť a bez zkoušky", () => {
     // 1-03, most autora se svislicemi z mostovky (jako nováček, který staví vše z mostovky).
     const u = uroven("1-03");
@@ -330,6 +396,61 @@ describe("výměna víc prutů na různé prvky jedním krokem", () => {
     expect(e.lzeZpet).toBe(false);
   });
 
+  it("nanečisto jen spočítá, co by se vyměnilo: návrh ani historie se nezmění", () => {
+    const u: Uroven = { ...urovenRegrese({ rozpeti: 12 }), povolenePrvky: ["mostovka-drevo", "drevo-lehke", "ocel-lehka", "ocel-tezka"] };
+    const k = new Kreslic();
+    k.prut("mostovka-drevo", [0, 0], [4, 0]);
+    k.prut("ocel-tezka", [0, 0], [3, 4]);
+    k.prut("ocel-tezka", [3, 4], [12, 4]);
+    const navrh = k.navrh();
+    const e = new Editor(u, navrh);
+    const zmeny = [{ prut: 1, prvek: "ocel-lehka" as const }, { prut: 2, prvek: "drevo-lehke" as const }];
+    expect(e.vymenPrvky(zmeny, new Set(), true)).toEqual({ vymeneno: 1, zustalo: 1, duvod: "prut-dlouhy" });
+    expect(e.vymenPrvek([1, 2], "drevo-lehke", true)).toEqual({ vymeneno: 1, zustalo: 1, duvod: "prut-dlouhy" });
+    expect(e.navrh).toBe(navrh);
+    expect(e.lzeZpet).toBe(false);
+    // Naostro vyjde totéž.
+    expect(e.vymenPrvky(zmeny)).toEqual({ vymeneno: 1, zustalo: 1, duvod: "prut-dlouhy" });
+    expect(e.navrh).not.toBe(navrh);
+  });
+
+  it("4-01: výměnu mostovky, kterou pravidla celou odmítnou, pozná editor nanečisto; zlevnění podle zkoušky jde", () => {
+    // Most autora z těžkého profilu; pilíře končí dva metry pod mostovkou a nahoru vede sloupek
+    // z mostovky (nováček staví z mostovky všechno). Sloupek je mostovka mimo cestu, ale lehký
+    // profil místo něj by pilíř nechal končit pahýlem: editor výměnu odmítne u obou.
+    const u = uroven("4-01");
+    const most = RESENI["4-01"]!.pruchod;
+    const podleId = new Map(most.stycniky.map((st) => [st.id, st]));
+    let dalsiStycnik = Math.max(...most.stycniky.map((st) => st.id)) + 1;
+    let dalsiPrut = Math.max(...most.pruty.map((p) => p.id)) + 1;
+    const stycniky = [...most.stycniky];
+    const pruty: NavrhMostu["pruty"] = [];
+    for (const p of most.pruty) {
+      const [a, b] = [podleId.get(p.a)!, podleId.get(p.b)!];
+      if (p.prvek === "pilir" && (a.y === 0 || b.y === 0)) {
+        const horni = a.y === 0 ? a : b;
+        const st = { id: dalsiStycnik++, x: horni.x, y: -2 };
+        stycniky.push(st);
+        pruty.push({ ...p, ...(a.y === 0 ? { a: st.id } : { b: st.id }) });
+        pruty.push({ id: dalsiPrut++, a: st.id, b: horni.id, prvek: "mostovka-ocelobeton" });
+      } else pruty.push(KATALOG[p.prvek].druh === "prut" ? { ...p, prvek: "ocel-tezka" } : p);
+    }
+    const navrh: NavrhMostu = { ...most, stycniky, pruty };
+    expect(zkontrolujNavrh(navrh, u)).toEqual([{ druh: "nad-rozpocet" }]);
+    const vymena = vymenaMostovky(navrh, u)!;
+    expect(vymena.pruty).toHaveLength(2);
+    const e = new Editor(u, navrh);
+    expect(e.vymenPrvek(vymena.pruty, vymena.prvek, true)).toEqual({ vymeneno: 0, zustalo: 2, duvod: "pilir-pahyl" });
+    expect(e.navrh).toBe(navrh);
+    // Zkouška nanečisto most podrží a zlevnění podle ní editor provede.
+    const vysledek = zkousej(u, navrh);
+    expect(vysledek.nadRozpoctem).toMatchObject({ obstal: true });
+    expect(vysledek.neporuseny).toBe(true);
+    const zlevneni = navrhniZlevneni(navrh, u, vysledek.obalka)!;
+    expect(zlevneni.vRozpoctu).toBe(true);
+    expect(e.vymenPrvky(zlevneni.vymeny, new Set(), true)).toEqual({ vymeneno: zlevneni.vymeny.length, zustalo: 0, duvod: null });
+  }, 120_000);
+
   it("díly v přímce spojí jen u prutů, o které si volající řekl", () => {
     const u = uroven("1-03");
     const k = new Kreslic("1-03");
@@ -371,5 +492,21 @@ describe("nejdražší pruty mostu", () => {
     const jenMostovka = new Kreslic("1-03");
     jenMostovka.prut("mostovka-drevo", [0, 0], [4, 0]);
     expect(nejdrazsiPruty(jenMostovka.navrh(), u)).toEqual([]);
+  });
+
+  it("pilíř, lano ani tlumič cenovku nedostanou: ušetřit jde jen na obyčejných prutech", () => {
+    // Zavěšený most autora 4-03: nejdražší jsou díly pylonu (pilíř), pak lana. Cenovky na nich
+    // visely vedle rady „Levnější prvky tu nepomůžou: uber pruty“ a ukazovaly na to, co ubrat nejde.
+    const u = uroven("4-03");
+    const most = RESENI["4-03"]!.pruchod;
+    const druhy = new Set(most.pruty.map((p) => KATALOG[p.prvek].druh));
+    expect(druhy.has("pilir")).toBe(true);
+    expect(druhy.has("lano")).toBe(true);
+    const drahe = nejdrazsiPruty(most, u, 100);
+    for (const d of drahe) expect(KATALOG[most.pruty[d.poradi]!.prvek].druh).toBe("prut");
+    expect(drahe).toHaveLength(most.pruty.filter((p) => KATALOG[p.prvek].druh === "prut").length);
+    // Most jen z mostovky na cestě, pilíře a lan nemá žádnou.
+    const bezPrutu: NavrhMostu = { ...most, pruty: most.pruty.filter((p) => KATALOG[p.prvek].druh !== "prut") };
+    expect(nejdrazsiPruty(bezPrutu, u)).toEqual([]);
   });
 });

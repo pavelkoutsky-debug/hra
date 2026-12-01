@@ -754,11 +754,12 @@ export class Editor {
    * jak byl. Vyměněné díly, které na sebe navazují v přímce (dlouhý tah mostovky editor dělí),
    * se spojí zpátky v jeden prut, když to délka nového prvku dovolí a styčník mezi nimi není
    * kotva ani základ: kloub uprostřed šikminy by most složil. Vrací, kolik prutů se vyměnilo,
-   * kolik zůstalo a proč (první důvod).
+   * kolik zůstalo a proč (první důvod). S `nanecisto` jen spočítá, co by se stalo (hra podle
+   * toho výměnu nabídne, nebo ne): výměnu, kterou pravidla celou odmítnou, nemá cenu nabízet.
    */
-  vymenPrvek(pruty: Iterable<number>, prvek: IdPrvku): { vymeneno: number; zustalo: number; duvod: DruhProblemu | null } {
+  vymenPrvek(pruty: Iterable<number>, prvek: IdPrvku, nanecisto = false): { vymeneno: number; zustalo: number; duvod: DruhProblemu | null } {
     const menene = [...pruty];
-    return this.vymenPrvky(menene.map((prut) => ({ prut, prvek })), new Set(menene));
+    return this.vymenPrvky(menene.map((prut) => ({ prut, prvek })), new Set(menene), nanecisto);
   }
 
   /**
@@ -766,13 +767,15 @@ export class Editor {
    * trám za lehký, podpěra z mostovky za prut): jeden krok historie, každý prut projde stejnou
    * kontrolou jako změna prvku výběru a ten, kterému by změna porušila pravidlo úrovně, zůstane.
    * Díly v přímce se spojují jen mezi pruty ze `spojit` (mostovka mimo cestu, jejíž dlouhý tah
-   * editor dělil); obyčejné pruty zůstávají, jak je hráč nakreslil.
+   * editor dělil); obyčejné pruty zůstávají, jak je hráč nakreslil. S `nanecisto` se nic
+   * nezmění (návrh, historie ani rozdělaný tah) a vrátí se jen počty.
    */
   vymenPrvky(
     zmeny: readonly { prut: number; prvek: IdPrvku }[],
     spojit: ReadonlySet<number> = new Set(),
+    nanecisto = false,
   ): { vymeneno: number; zustalo: number; duvod: DruhProblemu | null } {
-    this.tah = null;
+    if (!nanecisto) this.tah = null;
     let navrh = this.#navrh;
     const odmitnuto: DruhProblemu[] = [];
     /** Pruty, které se opravdu změnily, a na co. */
@@ -783,7 +786,7 @@ export class Editor {
       odmitnuto.push(...zmena.odmitnuto);
       if (zmena.zmeneno > 0) vymenene.set(prut, prvek);
     }
-    if (vymenene.size > 0) {
+    if (vymenene.size > 0 && !nanecisto) {
       const pevny = (s: Bod): boolean => [...this.uroven.kotvy, ...this.uroven.zaklady].some((k) => k.x === s.x && k.y === s.y);
       let spojeny = navrh;
       for (const prvek of new Set(vymenene.values())) {
