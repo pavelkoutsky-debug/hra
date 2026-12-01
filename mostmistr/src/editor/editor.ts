@@ -771,6 +771,47 @@ export class Editor {
     return { vymeneno: zmena.zmeneno, zustalo: zmena.odmitnuto.length, duvod: zmena.odmitnuto[0] ?? null };
   }
 
+  /**
+   * Položí tah z `od` do `k` do daného návrhu, jak by ho položila myš: dlouhý tah mostovky nebo
+   * pilíře rozdělí na díly, v místech, přes která vede, mu dá styčník, konec uvnitř pilíře
+   * napojí a všechno zkontroluje proti pravidlům. Vrací nový návrh a počet dílů, nebo důvod.
+   */
+  #polozTah(navrh: NavrhMostu, od: Bod, k: Bod, prvek: IdPrvku): { navrh: NavrhMostu; dilu: number } | { duvod: DruhProblemu } {
+    const duvod = duvodProtiTahu(navrh, this.uroven, od, k, prvek);
+    if (duvod === "prut-dlouhy" || (duvod === null && this.#vedePresStycnik(od, k, navrh, prvek))) {
+      const dily = this.#rozdelNaDily(od, k, navrh, prvek);
+      if (dily) return "navrh" in dily ? { navrh: dily.navrh, dilu: dily.dilu } : { duvod: dily.duvod };
+    }
+    return duvod ? { duvod } : { navrh: pridejNapojenyPrut(navrh, od, k, prvek), dilu: 1 };
+  }
+
+  /**
+   * Dotáhne mostovku k břehu: každý úsek (od volného konce mostovky ke konci trasy, prvkem
+   * sousedního dílu; `dotazeniKBrehu`) položí jako tah. Úsek, který pravidla úrovně nedovolí,
+   * vynechá. Všechno je jeden krok historie; prvek v ruce ani výběr se nemění. S `nanecisto`
+   * jen spočítá, co by se stalo (hra podle toho tlačítko nabídne, nebo ne). Vrací, kolik úseků
+   * a dílů přibylo a kolik metrů měří.
+   */
+  dotahniMostovku(useky: readonly { od: Bod; k: Bod; prvek: IdPrvku }[], nanecisto = false): { useku: number; dilu: number; metru: number } {
+    let navrh = this.#navrh;
+    let useku = 0;
+    let dilu = 0;
+    let metru = 0;
+    for (const usek of useky) {
+      const polozeny = this.#polozTah(navrh, usek.od, usek.k, usek.prvek);
+      if (!("navrh" in polozeny) || polozeny.navrh === navrh) continue;
+      navrh = polozeny.navrh;
+      useku += 1;
+      dilu += polozeny.dilu;
+      metru += Math.hypot(usek.k.x - usek.od.x, usek.k.y - usek.od.y);
+    }
+    if (!nanecisto && useku > 0) {
+      this.tah = null;
+      this.#zmen(navrh, "dotazeni");
+    }
+    return { useku, dilu, metru };
+  }
+
   /** Závaží vybraných styčníků v kg: největší z nich; null, když není vybraný žádný styčník. */
   get zavaziVyberu(): number | null {
     if (this.vybraneStycniky.size === 0) return null;

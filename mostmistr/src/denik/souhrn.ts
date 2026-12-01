@@ -90,6 +90,13 @@ export interface SouhrnUrovne {
   hracuNadRozpoctem: number;
   hracuSVymenou: number;
   /**
+   * Mezera u břehu (`mezera.nabidka`, `mezera.dotazeni`): kolika hráčům hra nabídla tlačítko
+   * Dotáhnout k břehu (v hlášení u značky při stavbě, při spuštění zkoušky, v pruhu výsledku)
+   * a kolik z hráčů úrovně jím mostovku dotáhlo.
+   */
+  hracuSNabidkouDotazeni: number;
+  hracuSDotazenim: number;
+  /**
    * Značky o mostovce mimo trasu, které hra při stavbě ukázala (`stavba.znacka`), a kolikrát:
    * mostovka přes kraj břehu bez styčníku, mimo trasu, mezera u břehu a uprostřed, mostovka za
    * koncem trasy. Jedna značka se počítá jednou, dokud se nezmění.
@@ -196,6 +203,9 @@ export interface HracVUrovni {
   /** Kolikrát cena při stavbě přelezla rozpočet a kolikrát hráč vyměnil mostovku mimo cestu. Starší výtahy je nemají. */
   nadRozpoctem?: number;
   vymen?: number;
+  /** Kolikrát hra nabídla dotažení mostovky k břehu a kolikrát ho hráč použil. Starší výtahy je nemají. */
+  nabidekDotazeni?: number;
+  dotazeni?: number;
 }
 
 export interface HracVeVytahu {
@@ -233,6 +243,10 @@ const NEJVIC_DILU = 40;
 const NEJVIC_POSUNUTYCH = 2000;
 /** Víc prutů jedna výměna mostovky nevymění. */
 const NEJVIC_VYMENENYCH = 2000;
+/** Místa, kde hra dotažení mostovky k břehu nabízí (`mezera.nabidka`, `mezera.dotazeni`). */
+const MISTA_DOTAZENI: ReadonlySet<string> = new Set(["stavba", "zkouska", "vysledek"]);
+/** Nejvíc dílů, které jedno dotažení přidá (dva břehy po čtyřiceti dílech tahu). */
+const NEJVIC_DOTAZENYCH = 80;
 
 // Deník plní kdokoli, kdo umí poslat žádost: souhrn proto bere jen hodnoty, které hra opravdu
 // posílá (známé prvky a způsoby porušení, časy a ceny v rozumných mezích).
@@ -411,6 +425,8 @@ function novyHracVUrovni(): HracVUrovni {
     nadRozpocet: 0,
     nadRozpoctem: 0,
     vymen: 0,
+    nabidekDotazeni: 0,
+    dotazeni: 0,
   };
 }
 
@@ -529,6 +545,12 @@ export function vytahDeniku(davky: readonly (DavkaDeniku & { prijato?: string })
     } else if (u.druh === "rozpocet.vymena") {
       // Výměna mostovky mimo cestu: počítá se jen ta, která aspoň jeden prut vyměnila.
       if (vMezich(data.prutu, NEJVIC_VYMENENYCH) >= 1) zaznam.vymen = (zaznam.vymen ?? 0) + 1;
+    } else if (u.druh === "mezera.nabidka") {
+      // Nabídka tlačítka Dotáhnout k břehu: jen z míst, kde ji hra opravdu ukazuje.
+      if (MISTA_DOTAZENI.has(textZ(data.kde) ?? "")) zaznam.nabidekDotazeni = (zaznam.nabidekDotazeni ?? 0) + 1;
+    } else if (u.druh === "mezera.dotazeni") {
+      // Dotažení mostovky k břehu: počítá se jen to, které aspoň jeden díl přidalo.
+      if (MISTA_DOTAZENI.has(textZ(data.kde) ?? "") && vMezich(data.dilu, NEJVIC_DOTAZENYCH) >= 1) zaznam.dotazeni = (zaznam.dotazeni ?? 0) + 1;
     } else if (u.druh === "stavba.znacka") {
       const klic = data.co === "za-brehem" ? "za-brehem" : data.co === "mezera" ? textZ(data.druh) : null;
       const popis = klic === null || !Object.hasOwn(POPISY_ZNACEK, klic) ? null : POPISY_ZNACEK[klic]!;
@@ -658,6 +680,8 @@ export function slucVytahy(vytahy: readonly VytahDeniku[]): VytahDeniku {
         cil.nadRozpocet = (cil.nadRozpocet ?? 0) + (z.nadRozpocet ?? 0);
         cil.nadRozpoctem = (cil.nadRozpoctem ?? 0) + (z.nadRozpoctem ?? 0);
         cil.vymen = (cil.vymen ?? 0) + (z.vymen ?? 0);
+        cil.nabidekDotazeni = (cil.nabidekDotazeni ?? 0) + (z.nabidekDotazeni ?? 0);
+        cil.dotazeni = (cil.dotazeni ?? 0) + (z.dotazeni ?? 0);
       }
     }
     for (const [uroven, pocty] of Object.entries(v.selhani)) {
@@ -740,6 +764,8 @@ export function souhrnZVytahu(v: VytahDeniku): SouhrnDeniku {
         zkousekNadRozpocet: soucet((z) => z.nadRozpocet ?? 0),
         hracuNadRozpoctem: zaznamy.filter((z) => (z.nadRozpoctem ?? 0) > 0).length,
         hracuSVymenou: zaznamy.filter((z) => (z.vymen ?? 0) > 0).length,
+        hracuSNabidkouDotazeni: zaznamy.filter((z) => (z.nabidekDotazeni ?? 0) > 0).length,
+        hracuSDotazenim: zaznamy.filter((z) => (z.dotazeni ?? 0) > 0).length,
         znacky: odNejcastejsiho(v.znacky?.[uroven]),
       };
     });
