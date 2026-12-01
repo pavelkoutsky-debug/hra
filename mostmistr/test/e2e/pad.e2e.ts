@@ -303,7 +303,9 @@ describe("zpomalený záběr na první porušení", () => {
     );
     expect(await telo("slozeni")).toBeNull();
     await pust();
-    expect(await udaj("hlaseni")).toBe("Na trase od 4 m do 8 m chybí mostovka: kdo tam dojde nebo dojede, spadne.");
+    // Věta o mezeře a za ní tlačítko: mezeru u břehu jde dotáhnout jedním klikem.
+    expect(await udaj("hlaseni")).toBe("Na trase od 4 m do 8 m chybí mostovka: kdo tam dojde nebo dojede, spadne. Dotáhnout k břehu");
+    expect(await stranka.locator('[data-udaj="hlaseni"] [data-akce="dotahnout-mostovku"]').isVisible()).toBe(true);
     await dopocitej();
     await naKonec();
     expect(await udaj("vysledek-nadpis")).toBe("MOST NEOBSTÁL");
