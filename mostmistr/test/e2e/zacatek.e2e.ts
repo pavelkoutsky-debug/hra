@@ -300,7 +300,8 @@ describe("krok nahoře v přehledu", () => {
     expect(odkaz.data).toEqual({ kam: "zacit" });
     // Klik byl první akcí na přehledu.
     expect((await pockejNa(hrac, "stranka.akce")).data).toMatchObject({ jak: "mys" });
-    expect((await udalostiHrace(hrac)).find((u) => u.druh === "sezeni.start")!.data).toEqual({ navrat: false, akce: true });
+    // Začátek sezení nese i to, že hra neběží ve vestavěném prohlížeči jiné aplikace.
+    expect((await udalostiHrace(hrac)).find((u) => u.druh === "sezeni.start")!.data).toEqual({ navrat: false, akce: true, aplikace: false });
     await kontext.close();
   });
 
