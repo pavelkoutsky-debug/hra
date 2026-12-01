@@ -7,6 +7,7 @@ import { kapitolaUrovne, zamkyKampane, type Zamek } from "../data/kampan";
 import { BEZ_MEDAILI } from "../data/ulozeni";
 import { prahyVyzev } from "../data/vyzvy";
 import type { Denik } from "../denik/denik";
+import { predOdchodem, stopkyViditelnosti } from "../denik/prohlizec";
 import type { Uroven } from "../data/uroven";
 import { prvek, udaj } from "../ui/dom";
 import { koruny } from "../ui/formaty";
@@ -22,6 +23,8 @@ import { popisVyzev, stupneVyzev } from "./vyzvy";
 import { pripojZaznam } from "./zaznam";
 
 const SIRKA_NAHLEDU = 280;
+/** Kolik kliknutí mimo odkazy si deník z jedné návštěvy přehledu zapíše. */
+const NEJVIC_KLIKU_V_DENIKU = 6;
 const VYSKA_NAHLEDU = 170;
 
 /** Nakreslí na kartu zmenšený výkres úrovně s rozpracovaným mostem. */
@@ -420,6 +423,20 @@ export function spustPrehled(kampan: readonly Uroven[], uloziste: Uloziste, deni
     const kam = odkaz ? kamVedeOdkaz(odkaz) : null;
     if (kam !== null) denik.zapis("prehled.odkaz", { kam });
   });
+
+  // Co hráč na přehledu zkusil, když neklikl na odkaz ani tlačítko: zamčenou úroveň, nebo místo,
+  // kde nic není (čtvrtina hráčů z přehledu do žádné úrovně nevejde a nevíme proč). Jen pár
+  // prvních kliknutí a jen jejich druh; k tomu čas, po který byl přehled vidět.
+  let kliku = 0;
+  prvek("#obrazovka-prehled", HTMLElement).addEventListener("click", (udalost) => {
+    if (kliku >= NEJVIC_KLIKU_V_DENIKU || !(udalost.target instanceof Element)) return;
+    const co = udalost.target.closest('[data-zamceno="true"]') ? "zamcena" : udalost.target.closest("a, button, input, select, summary, label") ? null : "jinde";
+    if (co === null) return;
+    kliku += 1;
+    denik.zapis("prehled.klik", { co });
+  });
+  const dobaNaPrehledu = stopkyViditelnosti();
+  predOdchodem(() => denik.zapis("prehled.opusten", { sekund: Math.round(dobaNaPrehledu() / 1000) }));
 
   // Zpětná vazba a deník hraní: v přehledu není most, který by šel přiložit.
   pripojVazbu(denik, { uroven: () => undefined, navrh: () => undefined });

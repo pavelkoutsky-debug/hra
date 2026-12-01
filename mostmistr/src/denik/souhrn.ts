@@ -11,9 +11,18 @@
 // verze hry může mít jiná data.
 
 import { ID_PRVKU } from "../data/katalog";
+import { DRUHY_PROBLEMU } from "../data/navrh";
 import { KODY_PRICINY, type KodPriciny } from "../zkouska/pricinaVysledku";
 import { DRUHY_RADY } from "../hra/radaPoNezdaru";
 import type { DavkaDeniku, HodnotaDeniku, UdalostDeniku } from "./udalosti";
+
+/** Co na výkresu zkusili hráči, kteří nenakreslili ani prut: kolik jich klepalo, táhlo naprázdno, jen posouvalo, nic. */
+export interface PokusyBezPrutu {
+  tuknuti: number;
+  tah: number;
+  gesto: number;
+  nic: number;
+}
 
 export interface SouhrnUrovne {
   uroven: string;
@@ -65,6 +74,9 @@ export interface SouhrnUrovne {
    */
   hracuSNahledem: number;
   hracuNapovedaZNahledu: number;
+  /** Kolik hráčů po náhledu nápovědy úroveň prošlo a medián zkoušek od náhledu do průchodu (null bez průchodu). */
+  hracuSNahledemPrusli: number;
+  zkousekPoNahledu: number | null;
   /**
    * Posun styčníků (nástroj Výběr a posun, Alt+tažení, šipky): kolik hráčů ho použilo a kolik
    * posunů bylo, z toho víc styčníků naráz a šipkou.
@@ -75,6 +87,8 @@ export interface SouhrnUrovne {
   posunuKlavesou: number;
   /** Kolik hráčů si v paletě první kapitoly samo rozbalilo „Více“ (`paleta.vice`). */
   hracuSVice: number;
+  /** Nástroje schované pod „Více“ (`paleta.vedlejsi`): nástroj a kolik hráčů ho v úrovni použilo, od nejčastějšího. */
+  vedlejsi: Record<string, number>;
   /**
    * Zkoušky, které hra nepustila (`zkouska.odmitnuta`; pokusy se nepočítají): kolik hráčů se to
    * týkalo, kolikrát celkem a z toho proto, že byl most dražší než rozpočet.
@@ -82,6 +96,8 @@ export interface SouhrnUrovne {
   hracuSOdmitnutim: number;
   zkousekOdmitnuto: number;
   zkousekNadRozpocet: number;
+  /** Proč hra zkoušky nepustila: důvod (pravidlo úrovně, „moc-zmen“ v komisi) a kolikrát, od nejčastějšího. */
+  odmitnuti: Record<string, number>;
   /**
    * Rozpočet při stavbě (`rozpocet.prekrocen`, `rozpocet.vymena`): kolik hráčů úpravou mostu
    * přelezlo rozpočet (hra jim to hned řekla) a kolik použilo výměnu mostovky mimo cestu za
@@ -95,6 +111,22 @@ export interface SouhrnUrovne {
    * koncem trasy. Jedna značka se počítá jednou, dokud se nezmění.
    */
   znacky: Record<string, number>;
+  /** Tytéž značky po hráčích: značka a kolik hráčů ji aspoň jednou vidělo. */
+  hracuSeZnackou: Record<string, number>;
+  /** Hráči bez prutu, kteří byli na dotyku, a medián sekund, které v úrovni strávili hráči bez zkoušky (null: nikdo). */
+  hracuBezPrutuNaDotyku: number;
+  sekundBezZkousky: number | null;
+  /**
+   * Marné pokusy o kreslení (`stavba.pokus`: hra je zapisuje jen na začátku stavby): co zkusili
+   * hráči, kteří v úrovni nenakreslili ani prut. `tuknuti`: klepli nebo klikli na výkres bez
+   * tažení; `tah`: táhli, ale nic nevzniklo; `gesto`: jen posouvali nebo zvětšovali dvěma prsty;
+   * `nic`: na výkres nesáhli. Hráč s víc druhy pokusů je ve všech. `bezPrutuNaDotyku` je totéž
+   * jen pro hráče na dotyku.
+   */
+  bezPrutu: PokusyBezPrutu;
+  bezPrutuNaDotyku: PokusyBezPrutu;
+  /** Proč tah nic nenakreslil: důvod a kolikrát (všichni hráči úrovně), od nejčastějšího. */
+  marneTahy: Record<string, number>;
 }
 
 /**
@@ -130,6 +162,15 @@ export interface SouhrnBezUrovne {
    */
   sAkci: number;
   bezAkce: number;
+  /**
+   * Co na přehledu zkusili (`prehled.klik`): kolik z nich kliklo na zamčenou úroveň a kolik
+   * mimo všechna tlačítka a odkazy; medián sekund na přehledu (null: nikdo ho nezapsal).
+   */
+  klikZamcena: number;
+  klikJinde: number;
+  sekundNaPrehledu: number | null;
+  /** Kolik z nich přišlo ve vestavěném prohlížeči jiné aplikace (odkaz otevřený ze sociální sítě nebo chatu). */
+  vAplikaci: number;
 }
 
 export interface SouhrnDeniku {
@@ -142,6 +183,10 @@ export interface SouhrnDeniku {
   /** Chyby hlášené prohlížečem a odeslané zpětné vazby. */
   chyb: number;
   vazeb: number;
+  /** Chyby, které nejsou z kódu hry (vestavěný prohlížeč aplikace, cizí skript bez podrobností); v `chyb` ani v `chyby` nejsou. */
+  chybSumu: number;
+  /** Hráči ve vestavěném prohlížeči jiné aplikace (jen u her, které to zapisují). */
+  vAplikaci: number;
   /** Hráči, kteří si záznam hraní vypnuli a do konce období ho znovu nezapnuli. */
   vypnuli: number;
   /** Nejčastější chyby: text a počet, nejvýš deset. */
@@ -184,6 +229,9 @@ export interface HracVUrovni {
   /** Hráč viděl náhled nápovědy u výsledku a jestli z něj nápovědu otevřel. Starší výtahy je nemají. */
   nahled?: boolean;
   napovedaZNahledu?: boolean;
+  /** Kolik zkoušek měl hráč za sebou při prvním náhledu a kolik jich potom potřeboval k průchodu (null: zatím ne). */
+  nahledZkousek?: number | null;
+  nahledPruchodPo?: number | null;
   /** Posuny styčníků, z toho víc styčníků naráz a šipkou. Starší výtahy je nemají. */
   posunu?: number;
   posunuVic?: number;
@@ -196,6 +244,14 @@ export interface HracVUrovni {
   /** Kolikrát cena při stavbě přelezla rozpočet a kolikrát hráč vyměnil mostovku mimo cestu. Starší výtahy je nemají. */
   nadRozpoctem?: number;
   vymen?: number;
+  /** Nástroje schované pod „Více“, které hráč použil. Starší výtahy je nemají. */
+  vedlejsi?: string[];
+  /** Značky o mostovce mimo trasu, které hráč viděl (popisy z `POPISY_ZNACEK`). Starší výtahy je nemají. */
+  znacky?: string[];
+  /** Marné pokusy o kreslení: ťuknutí, tahy, ze kterých nic nevzniklo, a gesta dvěma prsty. Starší výtahy je nemají. */
+  pokusTuknuti?: number;
+  pokusTah?: number;
+  pokusGesto?: number;
 }
 
 export interface HracVeVytahu {
@@ -209,14 +265,23 @@ export interface HracVeVytahu {
   /** Hra hráče zapisuje první akci na stránce (`sezeni.start` s `akce`), a jestli nějakou zapsala. */
   meriAkce: boolean;
   akce: boolean;
+  /** Kliknutí na přehledu (`prehled.klik`): na zamčenou úroveň, mimo tlačítka. Starší výtahy je nemají. */
+  klikZamcena?: boolean;
+  klikJinde?: boolean;
+  /** Sekundy strávené na přehledu (součet `prehled.opusten`). */
+  sekundNaPrehledu?: number;
+  /** Hra běžela ve vestavěném prohlížeči jiné aplikace (`sezeni.start` s `aplikace`). */
+  vAplikaci?: boolean;
 }
 
 /**
  * Verze výtahu. Výtah uložený starší verzí server nepoužije a den spočítá z dávek znovu
  * (3: obrazovky a akce hráčů, dotyk a pruty po úrovních, příčina neúspěchu zkoušky;
- * 4: rozbalení celé kampaně v přehledu).
+ * 4: rozbalení celé kampaně v přehledu; 5: doměření verze 0.26.0: průchody po náhledu nápovědy,
+ * nástroje pod „Více“, důvody nepuštěných zkoušek, značky po hráčích, marné pokusy o kreslení,
+ * kliknutí na přehledu, vestavěný prohlížeč aplikací, chyby mimo hru zvlášť).
  */
-export const VERZE_VYTAHU = 4;
+export const VERZE_VYTAHU = 5;
 /**
  * Nejvíc různých textů chyb, které si výtah pamatuje; další se sčítají pod „ostatní“. Strop
  * chrání výtah před zahlcením vymyšlenými daty; běžný den k němu nedojde. Nad ním už sloučení
@@ -239,6 +304,24 @@ const NEJVIC_VYMENENYCH = 2000;
 const ZNAME_PRVKY: ReadonlySet<string> = new Set<string>(ID_PRVKU);
 const ZNAME_ZPUSOBY: ReadonlySet<string> = new Set(["tah", "tlak", "ohyb", "smyk", "vzper"]);
 const ZNAME_AKCE: ReadonlySet<string> = new Set(["mys", "dotyk", "klavesa", "posun"]);
+/** Nástroje schované v první kapitole pod „Více“ (`data-akce` tlačítek s `data-vedlejsi` v `index.html`). */
+export const VEDLEJSI_NASTROJE = ["zrcadlit", "smazat-vse", "brnknout", "budic", "zlom", "export", "import", "sdilet", "zebricek", "zadani-cele", "pojmy", "vazba"] as const;
+const ZNAME_VEDLEJSI: ReadonlySet<string> = new Set<string>(VEDLEJSI_NASTROJE);
+/** Důvody, proč hra zkoušku nepustila: pravidla úrovně a k nim dva, které kontrola návrhu nezná. */
+const ZNAME_DUVODY_ODMITNUTI: ReadonlySet<string> = new Set<string>([...DRUHY_PROBLEMU, "moc-zmen", "zlom-bez-mostovky"]);
+/**
+ * Proč tah nic nenakreslil (`stavba.pokus` s `jak: "tah"`): pravidlo úrovně, nebo „vyber“ (tah
+ * z prázdného místa je výběr rámečkem), „kratky“ (tah skončil tam, kde začal) a „jiny“.
+ */
+const ZNAME_DUVODY_TAHU: ReadonlySet<string> = new Set<string>([...DRUHY_PROBLEMU, "vyber", "kratky", "jiny"]);
+const ZNAME_POKUSY: ReadonlySet<string> = new Set(["tuknuti", "tah", "gesto"]);
+/** Kliknutí na přehledu, která si výtah pamatuje (`prehled.klik`, pole `co`). */
+const ZNAME_KLIKY: ReadonlySet<string> = new Set(["zamcena", "jinde"]);
+/**
+ * Chyby prohlížeče, které nejsou z kódu hry: hlášení vestavěného prohlížeče aplikací na Androidu
+ * a chyba cizího skriptu, o které prohlížeč nic neřekne. Počítají se zvlášť (`chybSumu`).
+ */
+const SUM_CHYB: readonly RegExp[] = [/Java object is gone/, /^Script error\.?$/];
 
 /**
  * Obrazovky, které si výtah u hráče pamatuje. „cela-kampan“ není obrazovka, ale rozbalení
@@ -300,6 +383,8 @@ export interface VytahDeniku {
   udalosti: number;
   chyb: number;
   vazeb: number;
+  /** Chyby mimo kód hry (viz `SUM_CHYB`); starší výtahy je nemají. */
+  chybSumu?: number;
   chyby: Record<string, number>;
   /** úroveň → hráč → co se o něm ví */
   urovne: Record<string, Record<string, HracVUrovni>>;
@@ -311,6 +396,10 @@ export interface VytahDeniku {
   rady?: Record<string, Record<string, number>>;
   /** úroveň → značka o mostovce mimo trasu → kolikrát se ukázala; starší výtahy ho nemají */
   znacky?: Record<string, Record<string, number>>;
+  /** úroveň → důvod nepuštěné zkoušky → kolikrát; starší výtahy ho nemají */
+  odmitnuti?: Record<string, Record<string, number>>;
+  /** úroveň → důvod, proč tah nic nenakreslil → kolikrát; starší výtahy ho nemají */
+  marneTahy?: Record<string, Record<string, number>>;
 }
 
 function median(hodnoty: number[]): number | null {
@@ -351,6 +440,9 @@ export function prazdnyVytah(): VytahDeniku {
     prvky: slovnik(),
     rady: slovnik(),
     znacky: slovnik(),
+    chybSumu: 0,
+    odmitnuti: slovnik(),
+    marneTahy: slovnik(),
   };
 }
 
@@ -367,6 +459,8 @@ export function jeVytah(h: unknown): h is VytahDeniku {
     jeObjekt(h.prvky) &&
     (h.rady === undefined || jeObjekt(h.rady)) &&
     (h.znacky === undefined || jeObjekt(h.znacky)) &&
+    (h.odmitnuti === undefined || jeObjekt(h.odmitnuti)) &&
+    (h.marneTahy === undefined || jeObjekt(h.marneTahy)) &&
     jeObjekt(h.chyby) &&
     typeof h.udalosti === "number" &&
     typeof h.chyb === "number" &&
@@ -403,6 +497,8 @@ function novyHracVUrovni(): HracVUrovni {
     radaPruchodPo: null,
     nahled: false,
     napovedaZNahledu: false,
+    nahledZkousek: null,
+    nahledPruchodPo: null,
     posunu: 0,
     posunuVic: 0,
     posunuKlavesou: 0,
@@ -411,10 +507,32 @@ function novyHracVUrovni(): HracVUrovni {
     nadRozpocet: 0,
     nadRozpoctem: 0,
     vymen: 0,
+    vedlejsi: [],
+    znacky: [],
+    pokusTuknuti: 0,
+    pokusTah: 0,
+    pokusGesto: 0,
   };
 }
 
-const novyHrac = (): HracVeVytahu => ({ sezeni: [], novy: false, dotyk: false, vypnul: null, obrazovky: [], meriAkce: false, akce: false });
+const novyHrac = (): HracVeVytahu => ({
+  sezeni: [],
+  novy: false,
+  dotyk: false,
+  vypnul: null,
+  obrazovky: [],
+  meriAkce: false,
+  akce: false,
+  klikZamcena: false,
+  klikJinde: false,
+  sekundNaPrehledu: 0,
+  vAplikaci: false,
+});
+
+/** Přidá do seznamu hodnotu, která v něm ještě není. */
+function pridejJednou(seznam: string[], hodnota: string): void {
+  if (!seznam.includes(hodnota)) seznam.push(hodnota);
+}
 
 function pridejObrazovku(oHraci: HracVeVytahu, obrazovka: string): void {
   if (!oHraci.obrazovky.includes(obrazovka)) oHraci.obrazovky.push(obrazovka);
@@ -464,17 +582,26 @@ export function vytahDeniku(davky: readonly (DavkaDeniku & { prijato?: string })
     if (u.druh === "sezeni.start") {
       if (!anoZ(data.navrat)) oHraci.novy = true;
       if (anoZ(data.akce)) oHraci.meriAkce = true;
+      if (anoZ(data.aplikace)) oHraci.vAplikaci = true;
     } else if (u.druh === "stranka.akce") {
       if (typeof data.jak === "string" && ZNAME_AKCE.has(data.jak)) oHraci.akce = oHraci.meriAkce = true;
     } else if (u.druh === "prehled.otevren") pridejObrazovku(oHraci, "prehled");
+    else if (u.druh === "prehled.klik") {
+      if (data.co === "zamcena") oHraci.klikZamcena = true;
+      else if (data.co === "jinde") oHraci.klikJinde = true;
+    } else if (u.druh === "prehled.opusten") oHraci.sekundNaPrehledu = (oHraci.sekundNaPrehledu ?? 0) + vMezich(data.sekund, NEJVIC_SEKUND);
     else if (u.druh === "list.otevren") pridejObrazovku(oHraci, "list");
     else if (u.druh === "soukromi.otevreno") pridejObrazovku(oHraci, "soukromi");
     else if (u.druh === "prehled.odkaz" && typeof data.kam === "string" && SLEDOVANE_ODKAZY.has(data.kam)) pridejObrazovku(oHraci, data.kam);
     else if (u.druh === "denik.vypnut") oHraci.vypnul = true;
     else if (u.druh === "denik.zapnut") oHraci.vypnul = false;
     else if (u.druh === "chyba") {
-      v.chyb += 1;
-      prictiChybu(v.chyby, (textZ(data.zprava) ?? "neznámá chyba").slice(0, NEJDELSI_CHYBA), 1);
+      const zprava = (textZ(data.zprava) ?? "neznámá chyba").slice(0, NEJDELSI_CHYBA);
+      if (SUM_CHYB.some((vzor) => vzor.test(zprava))) v.chybSumu = (v.chybSumu ?? 0) + 1;
+      else {
+        v.chyb += 1;
+        prictiChybu(v.chyby, zprava, 1);
+      }
     } else if (u.druh === "vazba.odeslana") v.vazeb += 1;
     if (u.druh === "vazba.otevrena") pridejObrazovku(oHraci, "vazba");
     if (u.uroven === undefined) return;
@@ -501,6 +628,19 @@ export function vytahDeniku(davky: readonly (DavkaDeniku & { prijato?: string })
     } else if (u.druh === "paleta.vice") {
       // „Více“ v paletě první kapitoly: počítá se jen rozbalení hráčem, ne to, které udělala hra.
       if (data.otevreno === true && data.samo !== true) zaznam.vice = true;
+    } else if (u.druh === "paleta.vedlejsi") {
+      // Nástroj schovaný pod „Více“, který hráč použil: jen ty, které tam hra má.
+      if (typeof data.co === "string" && ZNAME_VEDLEJSI.has(data.co)) pridejJednou((zaznam.vedlejsi ??= []), data.co);
+    } else if (u.druh === "stavba.pokus") {
+      // Marný pokus o kreslení na začátku stavby: ťuknutí, tah bez výsledku, gesto dvěma prsty.
+      if (typeof data.jak !== "string" || !ZNAME_POKUSY.has(data.jak)) return;
+      if (data.jak === "tuknuti") zaznam.pokusTuknuti = (zaznam.pokusTuknuti ?? 0) + 1;
+      else if (data.jak === "gesto") zaznam.pokusGesto = (zaznam.pokusGesto ?? 0) + 1;
+      else {
+        zaznam.pokusTah = (zaznam.pokusTah ?? 0) + 1;
+        const duvod = typeof data.duvod === "string" && ZNAME_DUVODY_TAHU.has(data.duvod) ? data.duvod : "jiny";
+        pricti(((v.marneTahy ??= slovnik())[u.uroven] ??= slovnik()), duvod, 1);
+      }
     } else if (u.druh === "napoveda") {
       // Nápověda: krok 1 je soupis mostu, krok 2 jeho obrys. Jiné hodnoty hra neposílá.
       const krok = data.krok === 2 ? 2 : data.krok === 1 ? 1 : 0;
@@ -509,6 +649,7 @@ export function vytahDeniku(davky: readonly (DavkaDeniku & { prijato?: string })
       if (krok > 0 && data.odkud === "nahled") zaznam.napovedaZNahledu = true;
     } else if (u.druh === "napoveda.nahled") {
       zaznam.nahled = true;
+      if ((zaznam.nahledZkousek ?? null) === null) zaznam.nahledZkousek = zaznam.zkousek;
     } else if (u.druh === "rada.ukazana" || u.druh === "rada.napoveda") {
       // Rada po druhém stejném nezdaru: jen druhy, které hra posílá; prvek jen známý.
       const druh = textZ(data.druh);
@@ -523,6 +664,7 @@ export function vytahDeniku(davky: readonly (DavkaDeniku & { prijato?: string })
       // Zkouška, kterou hra nepustila (most proti pravidlům, dražší než rozpočet, moc změn v komisi).
       zaznam.odmitnuto = (zaznam.odmitnuto ?? 0) + 1;
       if (data.duvod === "nad-rozpocet") zaznam.nadRozpocet = (zaznam.nadRozpocet ?? 0) + 1;
+      if (typeof data.duvod === "string" && ZNAME_DUVODY_ODMITNUTI.has(data.duvod)) pricti(((v.odmitnuti ??= slovnik())[u.uroven] ??= slovnik()), data.duvod, 1);
     } else if (u.druh === "rozpocet.prekrocen") {
       // Cena při stavbě přelezla rozpočet (o kolik korun); hra posílá jen kladnou částku.
       if (vMezich(data.o, NEJVETSI_CENA) > 0) zaznam.nadRozpoctem = (zaznam.nadRozpoctem ?? 0) + 1;
@@ -532,7 +674,10 @@ export function vytahDeniku(davky: readonly (DavkaDeniku & { prijato?: string })
     } else if (u.druh === "stavba.znacka") {
       const klic = data.co === "za-brehem" ? "za-brehem" : data.co === "mezera" ? textZ(data.druh) : null;
       const popis = klic === null || !Object.hasOwn(POPISY_ZNACEK, klic) ? null : POPISY_ZNACEK[klic]!;
-      if (popis !== null) pricti(((v.znacky ??= slovnik())[u.uroven] ??= slovnik()), popis, 1);
+      if (popis !== null) {
+        pricti(((v.znacky ??= slovnik())[u.uroven] ??= slovnik()), popis, 1);
+        pridejJednou((zaznam.znacky ??= []), popis);
+      }
     } else if (u.druh === "zkouska.konec" && data.host === true) {
       // Zkouška cizího mostu z odkazu: není to hráčova stavba a do čísel o úrovni nepatří.
     } else if (u.druh === "zkouska.konec" && data.pokus === "zlom") {
@@ -543,6 +688,7 @@ export function vytahDeniku(davky: readonly (DavkaDeniku & { prijato?: string })
         zaznam.pruchodu += 1;
         // První průchod po radě: i u hráče, který úroveň prošel už dřív a radu dostal při zlevňování.
         if ((zaznam.radaZkousek ?? null) !== null && (zaznam.radaPruchodPo ?? null) === null) zaznam.radaPruchodPo = zaznam.zkousek - zaznam.radaZkousek!;
+        if ((zaznam.nahledZkousek ?? null) !== null && (zaznam.nahledPruchodPo ?? null) === null) zaznam.nahledPruchodPo = zaznam.zkousek - zaznam.nahledZkousek!;
         if (zaznam.zkousekDoPruchodu === null) {
           zaznam.zkousekDoPruchodu = zaznam.zkousek;
           zaznam.sekundDoPruchodu = zaznam.sekundDriv + vMezich(data.sekund, NEJVIC_SEKUND);
@@ -607,6 +753,7 @@ export function slucVytahy(vytahy: readonly VytahDeniku[]): VytahDeniku {
     s.udalosti += v.udalosti;
     s.chyb += v.chyb;
     s.vazeb += v.vazeb;
+    s.chybSumu = (s.chybSumu ?? 0) + (v.chybSumu ?? 0);
     for (const [zprava, pocet] of Object.entries(v.chyby)) prictiChybu(s.chyby, zprava, pocet);
     for (const [hrac, o] of Object.entries(v.hraci)) {
       const cil = (s.hraci[hrac] ??= novyHrac());
@@ -616,6 +763,10 @@ export function slucVytahy(vytahy: readonly VytahDeniku[]): VytahDeniku {
       for (const obrazovka of o.obrazovky ?? []) pridejObrazovku(cil, obrazovka);
       cil.meriAkce ||= o.meriAkce === true;
       cil.akce ||= o.akce === true;
+      cil.klikZamcena = cil.klikZamcena === true || o.klikZamcena === true;
+      cil.klikJinde = cil.klikJinde === true || o.klikJinde === true;
+      cil.sekundNaPrehledu = (cil.sekundNaPrehledu ?? 0) + (o.sekundNaPrehledu ?? 0);
+      cil.vAplikaci = cil.vAplikaci === true || o.vAplikaci === true;
       if (o.vypnul !== null && o.vypnul !== undefined) cil.vypnul = o.vypnul;
     }
     for (const [uroven, hraci] of Object.entries(v.urovne)) {
@@ -630,6 +781,15 @@ export function slucVytahy(vytahy: readonly VytahDeniku[]): VytahDeniku {
         } else if ((cil.radaPruchodPo ?? null) === null && z.zkousekDoPruchodu !== null) {
           // Rada zazněla v dřívější části: první průchod po ní je první průchod téhle části.
           cil.radaPruchodPo = cil.zkousek - cil.radaZkousek! + z.zkousekDoPruchodu;
+        }
+        // Náhled nápovědy stejně jako rada: počet zkoušek do náhledu a první průchod po něm.
+        if ((cil.nahledZkousek ?? null) === null) {
+          if ((z.nahledZkousek ?? null) !== null) {
+            cil.nahledZkousek = cil.zkousek + z.nahledZkousek!;
+            cil.nahledPruchodPo = z.nahledPruchodPo ?? null;
+          }
+        } else if ((cil.nahledPruchodPo ?? null) === null && z.zkousekDoPruchodu !== null) {
+          cil.nahledPruchodPo = cil.zkousek - cil.nahledZkousek! + z.zkousekDoPruchodu;
         }
         cil.radaNapoveda = (cil.radaNapoveda ?? false) || (z.radaNapoveda ?? false);
         cil.nahled = (cil.nahled ?? false) || (z.nahled ?? false);
@@ -658,6 +818,11 @@ export function slucVytahy(vytahy: readonly VytahDeniku[]): VytahDeniku {
         cil.nadRozpocet = (cil.nadRozpocet ?? 0) + (z.nadRozpocet ?? 0);
         cil.nadRozpoctem = (cil.nadRozpoctem ?? 0) + (z.nadRozpoctem ?? 0);
         cil.vymen = (cil.vymen ?? 0) + (z.vymen ?? 0);
+        for (const nastroj of z.vedlejsi ?? []) pridejJednou((cil.vedlejsi ??= []), nastroj);
+        for (const znacka of z.znacky ?? []) pridejJednou((cil.znacky ??= []), znacka);
+        cil.pokusTuknuti = (cil.pokusTuknuti ?? 0) + (z.pokusTuknuti ?? 0);
+        cil.pokusTah = (cil.pokusTah ?? 0) + (z.pokusTah ?? 0);
+        cil.pokusGesto = (cil.pokusGesto ?? 0) + (z.pokusGesto ?? 0);
       }
     }
     for (const [uroven, pocty] of Object.entries(v.selhani)) {
@@ -675,6 +840,14 @@ export function slucVytahy(vytahy: readonly VytahDeniku[]): VytahDeniku {
     for (const [uroven, pocty] of Object.entries(v.znacky ?? {})) {
       const cil = ((s.znacky ??= slovnik())[uroven] ??= slovnik());
       for (const [znacka, pocet] of Object.entries(pocty)) pricti(cil, znacka, pocet);
+    }
+    for (const [uroven, pocty] of Object.entries(v.odmitnuti ?? {})) {
+      const cil = ((s.odmitnuti ??= slovnik())[uroven] ??= slovnik());
+      for (const [duvod, pocet] of Object.entries(pocty)) pricti(cil, duvod, pocet);
+    }
+    for (const [uroven, pocty] of Object.entries(v.marneTahy ?? {})) {
+      const cil = ((s.marneTahy ??= slovnik())[uroven] ??= slovnik());
+      for (const [duvod, pocet] of Object.entries(pocty)) pricti(cil, duvod, pocet);
     }
   }
   return s;
@@ -697,6 +870,22 @@ export function souhrnZVytahu(v: VytahDeniku): SouhrnDeniku {
       // Hráči, kteří radu viděli, a kolik zkoušek od ní potřebovali ti, kdo potom prošli.
       const sRadou = zaznamy.filter((z) => (z.radaZkousek ?? null) !== null);
       const poRade = sRadou.flatMap((z) => ((z.radaPruchodPo ?? null) !== null ? [z.radaPruchodPo!] : []));
+      const poNahledu = zaznamy.flatMap((z) => ((z.nahledZkousek ?? null) !== null && (z.nahledPruchodPo ?? null) !== null ? [z.nahledPruchodPo!] : []));
+      // Kolik hráčů použilo který schovaný nástroj a vidělo kterou značku.
+      const poHracich = (cti: (z: HracVUrovni) => readonly string[] | undefined): Record<string, number> => {
+        const pocty = slovnik<number>();
+        for (const z of zaznamy) for (const klic of cti(z) ?? []) pricti(pocty, klic, 1);
+        return odNejcastejsiho(pocty);
+      };
+      // Hráči, kteří nenakreslili ani prut, a co na výkresu zkusili.
+      const bezPrutu = zaznamy.filter((z) => z.otevreni > 0 && (z.prutu ?? 0) === 0);
+      const pokusyBezPrutu = (kdo: readonly HracVUrovni[]): PokusyBezPrutu => ({
+        tuknuti: kdo.filter((z) => (z.pokusTuknuti ?? 0) > 0).length,
+        tah: kdo.filter((z) => (z.pokusTah ?? 0) > 0).length,
+        gesto: kdo.filter((z) => (z.pokusGesto ?? 0) > 0).length,
+        nic: kdo.filter((z) => (z.pokusTuknuti ?? 0) + (z.pokusTah ?? 0) + (z.pokusGesto ?? 0) === 0).length,
+      });
+      const sekundBezZkousky = median(zaznamy.flatMap((z) => (z.zkousek === 0 && z.sekundDriv > 0 ? [z.sekundDriv] : [])));
       return {
         uroven,
         hracu: zaznamy.length,
@@ -730,17 +919,27 @@ export function souhrnZVytahu(v: VytahDeniku): SouhrnDeniku {
         hracuNapovedaZRady: zaznamy.filter((z) => z.radaNapoveda === true).length,
         hracuSNahledem: zaznamy.filter((z) => z.nahled === true).length,
         hracuNapovedaZNahledu: zaznamy.filter((z) => z.napovedaZNahledu === true).length,
+        hracuSNahledemPrusli: poNahledu.length,
+        zkousekPoNahledu: median(poNahledu),
         hracuSPosunem: zaznamy.filter((z) => (z.posunu ?? 0) > 0).length,
         posunu: soucet((z) => z.posunu ?? 0),
         posunuVic: soucet((z) => z.posunuVic ?? 0),
         posunuKlavesou: soucet((z) => z.posunuKlavesou ?? 0),
         hracuSVice: zaznamy.filter((z) => z.vice === true).length,
+        vedlejsi: poHracich((z) => z.vedlejsi),
         hracuSOdmitnutim: zaznamy.filter((z) => (z.odmitnuto ?? 0) > 0).length,
         zkousekOdmitnuto: soucet((z) => z.odmitnuto ?? 0),
         zkousekNadRozpocet: soucet((z) => z.nadRozpocet ?? 0),
+        odmitnuti: odNejcastejsiho(v.odmitnuti?.[uroven]),
         hracuNadRozpoctem: zaznamy.filter((z) => (z.nadRozpoctem ?? 0) > 0).length,
         hracuSVymenou: zaznamy.filter((z) => (z.vymen ?? 0) > 0).length,
         znacky: odNejcastejsiho(v.znacky?.[uroven]),
+        hracuSeZnackou: poHracich((z) => z.znacky),
+        hracuBezPrutuNaDotyku: bezPrutu.filter((z) => z.dotyk === true).length,
+        sekundBezZkousky: sekundBezZkousky === null ? null : Math.round(sekundBezZkousky),
+        bezPrutu: pokusyBezPrutu(bezPrutu),
+        bezPrutuNaDotyku: pokusyBezPrutu(bezPrutu.filter((z) => z.dotyk === true)),
+        marneTahy: odNejcastejsiho(v.marneTahy?.[uroven]),
       };
     });
 
@@ -762,6 +961,13 @@ export function souhrnZVytahu(v: VytahDeniku): SouhrnDeniku {
     bezObrazovky: bez.filter((h) => (h.obrazovky ?? []).length === 0).length,
     sAkci: bez.filter((h) => h.akce === true).length,
     bezAkce: bez.filter((h) => h.meriAkce === true && h.akce !== true).length,
+    klikZamcena: bez.filter((h) => h.klikZamcena === true).length,
+    klikJinde: bez.filter((h) => h.klikJinde === true).length,
+    sekundNaPrehledu: (() => {
+      const m = median(bez.flatMap((h) => ((h.sekundNaPrehledu ?? 0) > 0 ? [h.sekundNaPrehledu!] : [])));
+      return m === null ? null : Math.round(m);
+    })(),
+    vAplikaci: bez.filter((h) => h.vAplikaci === true).length,
   };
 
   return {
@@ -772,6 +978,8 @@ export function souhrnZVytahu(v: VytahDeniku): SouhrnDeniku {
     udalosti: v.udalosti,
     chyb: v.chyb,
     vazeb: v.vazeb,
+    chybSumu: v.chybSumu ?? 0,
+    vAplikaci: hraci.filter((h) => h.vAplikaci === true).length,
     vypnuli: hraci.filter((h) => h.vypnul === true).length,
     chyby: Object.entries(v.chyby)
       .sort((a, b) => b[1] - a[1])

@@ -38,7 +38,13 @@ export const VYSVETLIVKY_PODKLADU: Readonly<Record<string, string>> = {
   hraUmi:
     "Co hra už umí. Nic z toho nenavrhuj jako novinku; když čísla ukazují, že to nezabírá, navrhni, jak to udělat viditelnější nebo lepší.",
   "souhrn.bezUrovne":
-    "Hráči, kteří neotevřeli žádnou úroveň kampaně. jenPrehled: viděli jen přehled; piskoviste, komise, list, zkusebna, soukromi, vazba: kam šli místo toho (můžou se překrývat); celaKampan: rozbalili v přehledu celou kampaň (nový hráč jinak vidí jen první kapitolu); bezObrazovky: stránka se nedonačetla. sAkci a bezAkce: jestli na stránce vůbec něco udělali (bezAkce bývá robot, který stahuje náhled odkazu, nebo okamžitý odchod); zbytek do hracu je neznámý (starší verze hry, která akci nezapisovala, nebo sezení začaté před půlnocí).",
+    "Hráči, kteří neotevřeli žádnou úroveň kampaně. jenPrehled: viděli jen přehled; piskoviste, komise, list, zkusebna, soukromi, vazba: kam šli místo toho (můžou se překrývat); celaKampan: rozbalili celou kampaň; bezObrazovky: stránka se nedonačetla. sAkci a bezAkce: jestli na stránce něco udělali (bezAkce bývá robot nebo okamžitý odchod; zbytek je neznámý). Od verze 0.26.0: klikZamcena klikli na zamčenou úroveň, klikJinde klikli mimo tlačítka a odkazy, sekundNaPrehledu je medián času na přehledu, vAplikaci přišli ve vestavěném prohlížeči jiné aplikace.",
+  "souhrn.vypnuli":
+    "Hráči, kteří si v tom období vypnuli záznam hraní (v upozornění nebo v okně Soukromí) a znovu ho nezapnuli. Od té chvíle o nich deník nic neví, takže skutečných hráčů je o něco víc, než čísla ukazují.",
+  "souhrn.vAplikaci":
+    "Hráči, kterým hra běžela ve vestavěném prohlížeči jiné aplikace (odkaz otevřený ze sociální sítě nebo chatu); zapisuje se od verze 0.26.0. chybSumu: chyby prohlížeče, které nejsou z kódu hry (hlášení vestavěného prohlížeče na Androidu, cizí skript bez podrobností); v chyb ani v seznamu chyby nejsou.",
+  "souhrn.urovne":
+    "Úrovně kampaně mají čísla 1-01 až 8-03 (kapitola a pořadí). 0-01 je pískoviště s vlastním údolím hráče, 9-01 až 9-06 jsou případy Havarijní komise a 0-00 zkušební úroveň mimo kampaň; medaile se v nich nedávají a do postupu kampaní nepatří.",
   "souhrn.urovne[].hracuBezZkousky":
     "Otevřeli úroveň a nepustili ani jednu zkoušku. hracuNaDotyku: hráči úrovně na dotykovém zařízení; hracuBezZkouskyNaDotyku: kolik z hráčů bez zkoušky bylo na dotyku; hracuBezPrutu: kolik hráčů úrovně v ní za to období nenakreslilo ani jeden prut (patří sem i ten, kdo jen zkoušel most uložený dřív nebo cizí most z odkazu).",
   "souhrn.urovne[].selhani":
@@ -49,16 +55,28 @@ export const VYSVETLIVKY_PODKLADU: Readonly<Record<string, string>> = {
     "Rada po druhém stejném nezdaru za sebou (hra ji ukáže sama v pruhu výsledku) a kolikrát která zazněla. hracuSRadou: kolik hráčů ji vidělo; hracuSRadouPrusli: kolik z nich potom zkouškou prošlo (počítá se první průchod po radě, i u hráče, který úroveň prošel už dřív a radu dostal při zlevňování); zkousekPoRade: medián zkoušek od rady do toho průchodu; hracuNapovedaZRady: kolik z nich z rady otevřelo nápovědu.",
   "souhrn.urovne[].hracuSNahledem":
     "Náhled nápovědy: po třetí zkoušce, která v jedné návštěvě úrovně neprošla, ukáže hra první krok nápovědy (skicu a princip mostu, který projde) přímo v pruhu výsledku; ne hráči, který si nápovědu otevřel sám. hracuSNahledem: kolik hráčů ho vidělo; hracuNapovedaZNahledu: kolik z nich z něj tlačítkem otevřelo nápovědu na dalším kroku.",
+  "souhrn.urovne[].hracuSNahledemPrusli":
+    "Kolik hráčů, kteří viděli náhled nápovědy, potom zkouškou prošlo (první průchod po náhledu); zkousekPoNahledu: medián zkoušek od náhledu do toho průchodu. Když jich projde hodně a rychle, náhled stačí sám, i když z něj skoro nikdo neklikne dál.",
   "souhrn.urovne[].posunu":
     "Posuny styčníků nástrojem Výběr a posun nebo šipkami. hracuSPosunem: kolik hráčů posun použilo; posunu: kolik posunů bylo; posunuVic: z toho víc styčníků naráz; posunuKlavesou: z toho šipkou.",
   "souhrn.urovne[].hracuSVice":
     "Kolik hráčů úrovně si v paletě rozbalilo „Více“. V první kapitole (1-01 až 1-05) paleta ukazuje jen Zadání, Nápovědu, nástroje Výběr a posun, Smazat, Zpět, Znovu a prvky; Zrcadlit, Vše pryč, Do zlomu, Export, Import, Sdílet, Žebříček, výňatek zadání, slovníček a medaile jsou pod tlačítkem Více. Rozbalení si hra pamatuje, takže hráč, který ho otevřel v 1-01, ho v dalších úrovních kapitoly má otevřené a znovu se nepočítá. Od druhé kapitoly je paleta celá a pole je tam 0.",
+  "souhrn.urovne[].vedlejsi":
+    "Nástroje schované v první kapitole pod tlačítkem Více a kolik hráčů úrovně který použil kliknutím: zrcadlit, smazat-vse (Vše pryč), brnknout, budic, zlom (Do zlomu), export, import, sdilet, zebricek, zadani-cele (celé zadání), pojmy (slovníček), vazba (Napiš nám). Když jeden převažuje, patří možná do základu palety. Od verze 0.26.0.",
   "souhrn.urovne[].zkousekOdmitnuto":
     "Zkoušky, které hra nepustila, protože most porušoval pravidla úrovně (pokusy se nepočítají). zkousekNadRozpocet: z toho proto, že byl dražší než rozpočet; hracuSOdmitnutim: kolika hráčů se to týkalo. Hodně odmítnutí kvůli rozpočtu v první úrovni znamená, že nováčci staví z drahého prvku.",
+  "souhrn.urovne[].odmitnuti":
+    "Proč hra zkoušky nepustila a kolikrát: kód pravidla úrovně (například prut-dlouhy, pilir-mimo-zaklad, zamek-nedeli, nad-rozpocet), moc-zmen je oprava v Havarijní komisi s víc než třemi změnami a zlom-bez-mostovky zkouška do zlomu bez mostovky od břehu k břehu. Od verze 0.26.0.",
   "souhrn.urovne[].hracuNadRozpoctem":
     "Kolik hráčů při stavbě přelezlo rozpočet úrovně (hra jim to hned řekla hlášením s částkou). hracuSVymenou: kolik z hráčů úrovně použilo tlačítko, které pruty z mostovky mimo cestu vymění za levnější prut. Málo výměn při hodně překročeních a dál hodně zkoušek odmítnutých kvůli rozpočtu znamená, že nabídka nezabírá.",
   "souhrn.urovne[].znacky":
     "Značky, kterými hra při stavbě upozornila na mostovku, po které nikdo nepůjde, a kolikrát se ukázaly. Když jich je hodně a mezera v mostovce dál končí zkoušky, značka nezabírá.",
+  "souhrn.urovne[].hracuSeZnackou":
+    "Tytéž značky jako v poli znacky, ale po hráčích: kolik hráčů úrovně kterou značku aspoň jednou vidělo. V počtu zobrazení se značka počítá znovu pokaždé, když zmizí a vrátí se, takže stovky zobrazení u pár hráčů znamenají přepínání při úpravách mostu, ne stovky chyb. Od verze 0.26.0.",
+  "souhrn.urovne[].bezPrutu":
+    "Co na výkresu zkusili hráči, kteří v úrovni nenakreslili ani prut (hracuBezPrutu): tuknuti klepli nebo klikli bez tažení, tah táhli a nic nevzniklo, gesto posouvali nebo zvětšovali dvěma prsty, nic na výkres nesáhli; hráč může být ve víc skupinách. bezPrutuNaDotyku je totéž jen pro hráče na dotyku (hracuBezPrutuNaDotyku). marneTahy: proč tahy nic nenakreslily (všichni hráči úrovně): vyber je tah z prázdného místa, který hra bere jako výběr rámečkem, ostatní jsou kódy pravidel. Hra pokusy zapisuje jen na začátku stavby, od verze 0.26.0.",
+  "souhrn.urovne[].sekundBezZkousky":
+    "Medián sekund, které v úrovni strávili hráči bez jediné zkoušky (jen z ukončených návštěv; null, když žádná není). Pár sekund znamená odchod hned po otevření, minuty nezdařenou stavbu.",
   neuplne:
     "True znamená, že server ještě nedočetl všechny dávky deníku a čísla v souhrnech jsou jen část dne. Pole nedokonceno jmenuje dny, které dopočítává, a davek říká, kolik dávek už má v souhrnu týdne. Opakováním žádosti se souhrn dopočítá; dokud davek mezi dvěma žádostmi roste, má opakování smysl.",
   zebricky:

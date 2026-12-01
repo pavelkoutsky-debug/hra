@@ -1106,17 +1106,28 @@ describe("souhrn deníku", () => {
       hracuNapovedaZRady: 0,
       hracuSNahledem: 0,
       hracuNapovedaZNahledu: 0,
+      hracuSNahledemPrusli: 0,
+      zkousekPoNahledu: null,
       hracuSPosunem: 0,
       posunu: 0,
       posunuVic: 0,
       posunuKlavesou: 0,
       hracuSVice: 0,
+      vedlejsi: {},
       hracuSOdmitnutim: 0,
       zkousekOdmitnuto: 0,
       zkousekNadRozpocet: 0,
+      odmitnuti: {},
       hracuNadRozpoctem: 0,
       hracuSVymenou: 0,
       znacky: {},
+      hracuSeZnackou: {},
+      // Nikdo z těch tří na výkres nesáhl (hra marné pokusy zapisuje až od verze 0.26.0).
+      hracuBezPrutuNaDotyku: 1,
+      sekundBezZkousky: null,
+      bezPrutu: { tuknuti: 0, tah: 0, gesto: 0, nic: 3 },
+      bezPrutuNaDotyku: { tuknuti: 0, tah: 0, gesto: 0, nic: 1 },
+      marneTahy: {},
     });
     expect(souhrn.urovne[0]).toMatchObject({ uroven: "1-01", hracu: 1, zkousek: 0, hracuBezZkousky: 1, zkousekDoPruchodu: null, minutDoPruchodu: null });
     expect(souhrnDeniku([])).toMatchObject({ hracu: 0, sezeni: 0, urovne: [], chyby: [] });
@@ -1331,6 +1342,114 @@ describe("souhrn deníku", () => {
     for (const hraci of Object.values(stary.urovne)) for (const z of Object.values(hraci)) delete z.nahled, delete z.napovedaZNahledu;
     expect(jeVytah(stary)).toBe(true);
     expect(souhrnZVytahu(slucVytahy([stary, vytahDeniku([davky[0]!])])).urovne[0]).toMatchObject({ hracuSNahledem: 1, hracuNapovedaZNahledu: 1, hracuSNapovedou: 2 });
+  });
+
+  it("doměření 0.26.0: průchod po náhledu, nástroje pod Více, důvody odmítnutí, značky po hráčích, marné pokusy, přehled, aplikace", () => {
+    const anna = hlavicka("a1a1a1a1a1a1a1a1", "1111111111111111", true);
+    const bob = hlavicka("b2b2b2b2b2b2b2b2", "2222222222222222");
+    const cyril = hlavicka("c3c3c3c3c3c3c3c3", "3333333333333333", true);
+    const dana = hlavicka("d4d4d4d4d4d4d4d4", "4444444444444444", true);
+    const zkouska = (t: number, pruchod: boolean): UdalostDeniku => u(t, "zkouska.konec", "1-01", { pruchod, sekund: t, pokus: null, medaile: { pruchod, rozpocet: false, mistrovska: false } });
+    const annin = [
+      u(0, "sezeni.start", undefined, { navrat: false, akce: true, aplikace: true }),
+      u(1, "uroven.otevrena", "1-01"),
+      u(2, "stavba.zmena", "1-01", { co: "prut", prvek: "mostovka-drevo" }),
+      zkouska(10, false),
+      zkouska(20, false),
+      zkouska(30, false),
+      u(31, "napoveda.nahled", "1-01", { zkousek: 3 }),
+      zkouska(40, false),
+      zkouska(50, true),
+      u(60, "paleta.vedlejsi", "1-01", { co: "zrcadlit" }),
+      u(61, "paleta.vedlejsi", "1-01", { co: "zrcadlit" }),
+      u(62, "paleta.vedlejsi", "1-01", { co: "import" }),
+      u(63, "paleta.vedlejsi", "1-01", { co: "vymyslene" }),
+      u(64, "paleta.vedlejsi", "1-01", { co: 7 }),
+      u(70, "zkouska.odmitnuta", "1-01", { duvod: "prut-dlouhy", pokus: null }),
+      u(71, "zkouska.odmitnuta", "1-01", { duvod: "zlom-bez-mostovky", pokus: null }),
+      u(72, "zkouska.odmitnuta", "1-01", { duvod: "neco-jineho", pokus: null }),
+      u(80, "stavba.znacka", "1-01", { co: "mezera", druh: "breh" }),
+      u(81, "stavba.znacka", "1-01", { co: "mezera", druh: "breh" }),
+      u(82, "stavba.znacka", "1-01", { co: "za-brehem" }),
+      u(90, "chyba", undefined, { zprava: "Error invoking postMessage: Java object is gone" }),
+      u(91, "chyba", undefined, { zprava: "Script error." }),
+      u(92, "chyba", undefined, { zprava: "TypeError: x is undefined" }),
+    ];
+    const davky = [
+      davka(annin, 0, anna),
+      // Bob (počítač) nenakreslil nic: dvakrát klikl bez tažení a jednou táhl z prázdného místa.
+      davka(
+        [
+          u(0, "sezeni.start", undefined, { navrat: false, akce: true, aplikace: false }),
+          u(1, "uroven.otevrena", "1-01"),
+          u(2, "stavba.pokus", "1-01", { jak: "tuknuti", prutu: 0 }),
+          u(3, "stavba.pokus", "1-01", { jak: "tuknuti", prutu: 0 }),
+          u(4, "stavba.pokus", "1-01", { jak: "tah", duvod: "vyber", prutu: 0 }),
+          u(5, "stavba.znacka", "1-01", { co: "mezera", druh: "breh" }),
+          u(9, "uroven.opustena", "1-01", { sekund: 40 }),
+        ],
+        0,
+        bob,
+      ),
+      // Cyril (dotyk) jen posouval dvěma prsty a jeden tah mu editor odmítl; podvržené hodnoty se nepočítají.
+      davka(
+        [
+          u(1, "uroven.otevrena", "1-01"),
+          u(2, "stavba.pokus", "1-01", { jak: "gesto", prutu: 0 }),
+          u(3, "stavba.pokus", "1-01", { jak: "tah", duvod: "prut-dlouhy", prutu: 0 }),
+          u(4, "stavba.pokus", "1-01", { jak: "tah", duvod: "<script>", prutu: 0 }),
+          u(5, "stavba.pokus", "1-01", { jak: "let", prutu: 0 }),
+          u(9, "uroven.opustena", "1-01", { sekund: 20 }),
+        ],
+        0,
+        cyril,
+      ),
+      // Dana (dotyk, v aplikaci) do úrovně nevešla: na přehledu klikla na zamčenou úroveň a naprázdno.
+      davka(
+        [
+          u(0, "sezeni.start", undefined, { navrat: false, akce: true, aplikace: true }),
+          u(1, "prehled.otevren", undefined, {}),
+          u(2, "prehled.klik", undefined, { co: "zamcena" }),
+          u(3, "prehled.klik", undefined, { co: "jinde" }),
+          u(4, "prehled.klik", undefined, { co: "neco" }),
+          u(5, "prehled.opusten", undefined, { sekund: 12 }),
+        ],
+        0,
+        dana,
+      ),
+    ];
+    const souhrn = souhrnDeniku(davky);
+    expect(souhrn).toMatchObject({ hracu: 4, vAplikaci: 2, chyb: 1, chybSumu: 2, chyby: [{ zprava: "TypeError: x is undefined", pocet: 1 }] });
+    expect(souhrn.bezUrovne).toMatchObject({ hracu: 1, klikZamcena: 1, klikJinde: 1, sekundNaPrehledu: 12, vAplikaci: 1 });
+    expect(souhrn.urovne[0]).toMatchObject({
+      uroven: "1-01",
+      hracuSNahledem: 1,
+      hracuSNahledemPrusli: 1,
+      zkousekPoNahledu: 2,
+      vedlejsi: { zrcadlit: 1, import: 1 },
+      odmitnuti: { "prut-dlouhy": 1, "zlom-bez-mostovky": 1 },
+      zkousekOdmitnuto: 3,
+      znacky: { "mezera u břehu": 3, "mostovka za koncem trasy": 1 },
+      hracuSeZnackou: { "mezera u břehu": 2, "mostovka za koncem trasy": 1 },
+      hracuBezPrutu: 2,
+      hracuBezPrutuNaDotyku: 1,
+      bezPrutu: { tuknuti: 1, tah: 2, gesto: 1, nic: 0 },
+      bezPrutuNaDotyku: { tuknuti: 0, tah: 1, gesto: 1, nic: 0 },
+      marneTahy: { vyber: 1, "prut-dlouhy": 1, jiny: 1 },
+      sekundBezZkousky: 30,
+    });
+    // Sloučení výtahů: Annin den rozdělený v kterémkoli místě dá totéž (průchod po náhledu z jiné části).
+    for (let rez = 0; rez <= annin.length; rez++) {
+      const casti = [vytahDeniku([davka(annin.slice(0, rez), 0, anna)]), vytahDeniku([davka(annin.slice(rez), 1, anna), ...davky.slice(1)])];
+      expect(souhrnZVytahu(slucVytahy(casti)), `řez před událostí ${rez}`).toEqual(souhrn);
+    }
+    // Starší uložený výtah nová pole nemá: nic se nerozbije.
+    const stary = JSON.parse(JSON.stringify(vytahDeniku([davky[1]!]))) as ReturnType<typeof vytahDeniku>;
+    delete stary.odmitnuti, delete stary.marneTahy, delete stary.chybSumu;
+    for (const hraci of Object.values(stary.urovne)) for (const z of Object.values(hraci)) delete z.vedlejsi, delete z.znacky, delete z.pokusTuknuti, delete z.pokusTah, delete z.pokusGesto, delete z.nahledZkousek, delete z.nahledPruchodPo;
+    for (const h of Object.values(stary.hraci)) delete h.klikZamcena, delete h.klikJinde, delete h.sekundNaPrehledu, delete h.vAplikaci;
+    expect(jeVytah(stary)).toBe(true);
+    expect(souhrnZVytahu(slucVytahy([stary, vytahDeniku([davky[0]!])])).urovne[0]).toMatchObject({ hracu: 2, hracuSNahledemPrusli: 1, hracuBezPrutu: 1, bezPrutu: { tuknuti: 0, tah: 0, gesto: 0, nic: 1 } });
   });
 
   it("výtahy jdou slučovat: deník rozdělený v kterémkoli místě dá stejný souhrn jako celý", () => {

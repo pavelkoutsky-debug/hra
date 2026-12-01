@@ -2,6 +2,7 @@
 // stránky a zápis chyb, které prohlížeč ohlásí. Jedna stránka má jeden deník.
 
 import { aktualniJazyk } from "../ui/slovnik";
+import { jeVestavenyProhlizec } from "./aplikace";
 import { Denik, KLIC_ZAZNAMU, type PametDeniku, type VysledekOdeslani } from "./denik";
 
 function pamet(ktera: "localStorage" | "sessionStorage"): PametDeniku | null {
@@ -146,6 +147,7 @@ export function denikHry(): Denik {
     jazyk: `${aktualniJazyk()}/${navigator.language || ""}`.slice(0, 20),
     okno: [window.innerWidth, window.innerHeight],
     dotyk: window.matchMedia?.("(pointer: coarse)").matches ?? false,
+    aplikace: jeVestavenyProhlizec(navigator.userAgent || ""),
   });
   denik = novy;
 

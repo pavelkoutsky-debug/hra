@@ -191,6 +191,8 @@ const KROK_ZAZNAMU = 0.02;
 const SILA_NA_METR = 4000;
 const NEJVETSI_BRNKNUTI = 8000;
 const NEJMENSI_BRNKNUTI = 200;
+/** Kolik marných pokusů o kreslení si deník z jedné návštěvy úrovně zapíše. */
+const NEJVIC_POKUSU_V_DENIKU = 12;
 /** Držené tlačítko kroku: po kolika ms začne opakovat a jak často (ms). */
 const PRODLEVA_DRZENI = 400;
 const OPAKOVANI_DRZENI = 80;
@@ -1040,6 +1042,20 @@ export function spustUroven(
     viceOtevreno = true;
     zapis("paleta.vice", { otevreno: true, samo: true });
     obnovPaletuVice();
+  }
+
+  /**
+   * Marný pokus o kreslení (deník `stavba.pokus`): klepnutí na výkres bez tažení, tah, ze kterého
+   * nic nevzniklo, nebo gesto dvěma prsty. Zapisuje se jen na začátku stavby (most má nejvýš dva
+   * pruty) a nejvýš `NEJVIC_POKUSU_V_DENIKU` za návštěvu úrovně: souhrn podle toho pozná, co na
+   * výkresu zkoušel hráč, který nenakreslil ani prut (na dotyku jich z 1-01 odchází 40 %).
+   */
+  let pokusuZapsano = 0;
+  function zapisPokus(jak: "tuknuti" | "tah" | "gesto", duvod?: string): void {
+    if (rezim !== "stavba" || pokusuZapsano >= NEJVIC_POKUSU_V_DENIKU || editor.navrh.pruty.length >= 3) return;
+    pokusuZapsano += 1;
+    const prutu = editor.navrh.pruty.length;
+    zapis("stavba.pokus", duvod === undefined ? { jak, prutu } : { jak, duvod, prutu });
   }
 
   /**
@@ -6592,6 +6608,7 @@ export function spustUroven(
       mistoKurzoru = misto;
       obnovPohled();
     },
+    gesto: () => zapisPokus("gesto"),
     leve: {
       stisk: (misto, klavesy) => {
         if (rezim === "zkouska") {
@@ -6665,7 +6682,14 @@ export function spustUroven(
         // z tahu nic nezbylo (mostovka tam už leží).
         const zkraceno = editor.tah?.druh === "prut" && editor.tah.zkraceno === true;
         const nadbytecny = zkracenyNadbytecne(editor.tah);
+        const pokus = editor.tah;
         const zmeneno = editor.pust();
+        // Tah, ze kterého nic nevzniklo: do deníku jen na začátku stavby (`zapisPokus`).
+        if (!zmeneno && pokus && nastroj === "kresleni" && pokus.druh !== "posun") {
+          const posunuto = Math.hypot(pokus.k.x - pokus.od.x, pokus.k.y - pokus.od.y);
+          if (pokus.druh === "prut") zapisPokus(posunuto === 0 ? "tuknuti" : "tah", posunuto === 0 ? undefined : (editor.posledniDuvod ?? "jiny"));
+          else if (editor.vybranePruty.size === 0 && editor.vybraneStycniky.size === 0) zapisPokus(posunuto >= 1 ? "tah" : "tuknuti", posunuto >= 1 ? "vyber" : undefined);
+        }
         if (zkraceno && (zmeneno || nadbytecny || !editor.posledniDuvod)) {
           ukazHlaseni(t("stavba.mostovkaZkracena"), "info", false);
         } else if (tahl && editor.posledniDuvod) {
@@ -6914,6 +6938,14 @@ export function spustUroven(
   priKliknuti("smazat", smazVybrane);
   priKliknuti("zrcadlit", zrcadli);
   priKliknuti("paleta-vice", prepniVice);
+  // Který nástroj schovaný pod „Více“ hráč použil (jen ve zkrácené paletě první kapitoly):
+  // podle toho se pozná, jestli v základu palety něco chybí.
+  paleta.addEventListener("click", (udalost) => {
+    if (!jePaletaZkracena() || !(udalost.target instanceof Element)) return;
+    const tlacitko = udalost.target.closest<HTMLElement>("button[data-akce]");
+    if (!tlacitko || tlacitko === tlacitkoVice || tlacitko.closest("[data-vedlejsi]") === null) return;
+    zapis("paleta.vedlejsi", { co: tlacitko.dataset.akce ?? "" });
+  });
   priKliknuti("zpet", () => rezim === "stavba" && editor.zpet());
   priKliknuti("zpet-rychle", () => rezim === "stavba" && editor.zpet());
   priKliknuti("smazat-rychle", smazVybrane);
