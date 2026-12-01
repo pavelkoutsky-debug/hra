@@ -624,6 +624,35 @@ describe("hlášení s tlačítkem na telefonu", () => {
     }, 180_000);
   }
 
+  for (const jazyk of ["cs", "en"] as const) {
+    it(`390 × 844 (${jazyk}): pruh zkoušky nanečisto s výměnou mostovky se vejde`, async () => {
+      const { kontext, s } = await novyKontext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      await otevri(s, "1-03", jazyk);
+      await nactiMostImportem(s, navrhNaText(mostSeSvislicemiZMostovky([4, 8, 12])));
+      await expect.poll(() => stavRozpoctu(s)).toBe("nad");
+      await s.locator('#obrazovka-uroven [data-akce="zkouska"]').first().tap();
+      await s.locator('body[data-zkouska="hotovo"], body[data-zkouska="chyba"]').waitFor({ timeout: 120_000 });
+      await s.locator('[data-akce="na-konec"]').tap();
+      const pruh = s.locator(".vysledek");
+      await pruh.waitFor({ state: "visible" });
+      const tlacitko = usporaVPruhu(s);
+      expect(await tlacitko.innerText()).toBe(jazyk === "cs" ? "Vyměnit za „Lehký trám“" : "Swap for “Light timber”");
+      const t = (await tlacitko.boundingBox())!;
+      const p = (await pruh.boundingBox())!;
+      expect(t.height).toBeGreaterThanOrEqual(44);
+      expect(t.x).toBeGreaterThanOrEqual(p.x);
+      expect(t.x + t.width).toBeLessThanOrEqual(p.x + p.width);
+      expect(p.x + p.width).toBeLessThanOrEqual(390);
+      await nepretika(s);
+      await s.screenshot({ path: `${SLOZKA}/rozpocet-telefon-nanecisto-mostovka-${jazyk}.png` });
+      await tlacitko.tap();
+      expect(await telo(s, "rezim")).toBe("stavba");
+      await expect.poll(() => stavRozpoctu(s)).not.toBe("nad");
+      await nepretika(s);
+      await kontext.close();
+    }, 180_000);
+  }
+
   it("okno 1000 × 700: pruh zkoušky nanečisto se zlevněním nepřetéká", async () => {
     const { kontext, s } = await novyKontext({ viewport: { width: 1000, height: 700 } });
     await otevri(s, "1-04");
