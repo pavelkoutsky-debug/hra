@@ -1120,6 +1120,8 @@ describe("souhrn deníku", () => {
       odmitnuti: {},
       hracuNadRozpoctem: 0,
       hracuSVymenou: 0,
+      hracuSNabidkouDotazeni: 0,
+      hracuSDotazenim: 0,
       znacky: {},
       hracuSeZnackou: {},
       // Nikdo z těch tří na výkres nesáhl (hra marné pokusy zapisuje až od verze 0.26.0).
@@ -1211,6 +1213,33 @@ describe("souhrn deníku", () => {
     const stary = JSON.parse(JSON.stringify(pul[1]!)) as ReturnType<typeof vytahDeniku>;
     for (const hraci of Object.values(stary.urovne)) for (const z of Object.values(hraci)) delete z.nadRozpoctem, delete z.vymen;
     expect(souhrnZVytahu(slucVytahy([pul[0]!, stary])).urovne[0]).toMatchObject({ hracuNadRozpoctem: 1, hracuSVymenou: 0 });
+  });
+
+  it("počítá hráče, kterým hra nabídla dotažení mostovky k břehu, a ty, kteří ho použili; nesmysly ne", () => {
+    const anna = hlavicka("a1a1a1a1a1a1a1a1", "1111111111111111");
+    const bob = hlavicka("b2b2b2b2b2b2b2b2", "2222222222222222");
+    const cyril = hlavicka("c3c3c3c3c3c3c3c3", "3333333333333333");
+    const nabidka = (t: number, data: Record<string, number | string>): UdalostDeniku => u(t, "mezera.nabidka", "1-02", data);
+    const dotazeni = (t: number, data: Record<string, number | string | number[]>): UdalostDeniku => u(t, "mezera.dotazeni", "1-02", data);
+    const davky = [
+      // Anna nabídku viděla při zkoušce i ve výsledku a tam ji použila.
+      davka(
+        [u(0, "uroven.otevrena", "1-02"), nabidka(5, { kde: "zkouska", dilu: 1, metru: 4 }), nabidka(9, { kde: "vysledek", dilu: 1, metru: 4 }), dotazeni(11, { kde: "vysledek", dilu: 1, metru: 4, useku: 1, od: [8, 0], k: [12, 0] })],
+        0,
+        anna,
+      ),
+      // Bob nabídku viděl u značky při stavbě a nepoužil ji.
+      davka([u(0, "uroven.otevrena", "1-02"), nabidka(5, { kde: "stavba", dilu: 2, metru: 6 })], 0, bob),
+      // Vymyšlené hodnoty (neznámé místo, nula nebo nesmyslně moc dílů) souhrn nebere.
+      davka([u(0, "uroven.otevrena", "1-02"), nabidka(5, { kde: "jinde", dilu: 1 }), dotazeni(6, { kde: "stavba", dilu: 0 }), dotazeni(7, { kde: "stavba", dilu: 1e9 }), dotazeni(8, { kde: "nikde", dilu: 2 })], 0, cyril),
+    ];
+    expect(souhrnDeniku(davky).urovne[0]).toMatchObject({ hracu: 3, hracuSNabidkouDotazeni: 2, hracuSDotazenim: 1 });
+    // Výtahy jdou sloučit a starší výtah bez těch údajů nic nerozbije.
+    const pul = [vytahDeniku([davka(davky[0]!.udalosti.slice(0, 2), 0, anna)]), vytahDeniku([davka(davky[0]!.udalosti.slice(2), 1, anna), davky[1]!])];
+    expect(souhrnZVytahu(slucVytahy(pul)).urovne[0]).toMatchObject({ hracuSNabidkouDotazeni: 2, hracuSDotazenim: 1 });
+    const stary = JSON.parse(JSON.stringify(pul[1]!)) as ReturnType<typeof vytahDeniku>;
+    for (const hraci of Object.values(stary.urovne)) for (const z of Object.values(hraci)) delete z.nabidekDotazeni, delete z.dotazeni;
+    expect(souhrnZVytahu(slucVytahy([pul[0]!, stary])).urovne[0]).toMatchObject({ hracuSNabidkouDotazeni: 1, hracuSDotazenim: 0 });
   });
 
   it("značky o mostovce mimo trasu se počítají po úrovních a jen ty, které hra posílá", () => {

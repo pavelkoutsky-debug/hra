@@ -5,9 +5,10 @@ import { KATALOG, STUPNE_TLUMENI } from "../src/data/katalog";
 import { zkontrolujNavrh } from "../src/data/navrh";
 import { nactiUroven } from "../src/data/uroven";
 import { Editor } from "../src/editor/editor";
-import { duvodProtiPrutu, lzeZacit } from "../src/editor/pravidla";
+import { duvodProtiPrutu, duvodProtiTahu, lzeZacit } from "../src/editor/pravidla";
 import {
   bezOsamelychStycniku,
+  napojNaPilir,
   nastavSvar,
   nastavTlumeni,
   nastavZamek,
@@ -29,6 +30,8 @@ import cyklostezka from "../urovne/1-02.json";
 import { Kreslic } from "../src/data/kreslic";
 import { vymenaMostovky } from "../src/data/mezery";
 import { cenaNavrhu } from "../src/data/cena";
+import naLanech from "../urovne/4-03.json";
+import nakladStoleti from "../urovne/4-04.json";
 
 const uroven = nactiUroven(potok);
 const B = (x: number, y: number) => ({ x, y });
@@ -560,6 +563,83 @@ describe("závaží a tlumiče", () => {
     expect(navrh.stycniky.find((s) => s.x === 20 && s.y === 0)).toMatchObject({ zavazi: 100 });
     expect(zkontrolujNavrh(navrh, lavka)).toEqual([]);
   });
+  it("odebrání přídavku nechá styčník i pruty: tak maže Delete u styčníku vybraného nástrojem přídavku", () => {
+    // Zpráva hráče: „nejde označit tlumič a smazat deletem – vždy mi smaže i okolní konstrukci“.
+    const lavka = nactiUroven(JSON.parse(readFileSync(new URL("../urovne/5-01.json", import.meta.url), "utf8")));
+    const k = new Kreslic("5-01");
+    k.prut("mostovka-drevo", [0, 0], [4, 0]);
+    k.prut("mostovka-drevo", [4, 0], [8, 0]);
+    k.prut("drevo-lehke", [0, 0], [4, 2]);
+    k.prut("drevo-lehke", [4, 2], [4, 0]);
+    k.bod(4, 0, { tlumic: { hmota: 300, frekvence: 2 }, zavazi: 500, svar: true });
+    const e = new Editor(lavka, k.navrh());
+    const stred = e.navrh.stycniky.find((st) => st.x === 4 && st.y === 0)!.id;
+    const pred = e.navrh;
+    // Bez výběru není co odebrat.
+    expect(e.odeberPridavek("ladeny")).toBe(false);
+    e.vyberJenStycnik(stred);
+    expect(e.maPridavek("ladeny")).toBe(true);
+    expect(e.odeberPridavek("ladeny")).toBe(true);
+    // Zmizel jen tlumič: závaží, svar, styčník i všechny pruty zůstaly a výběr taky.
+    expect(e.navrh.pruty).toEqual(pred.pruty);
+    expect(e.navrh.stycniky.find((st) => st.id === stred)).toEqual({ id: stred, x: 4, y: 0, zavazi: 500, svar: true });
+    expect([...e.vybraneStycniky]).toEqual([stred]);
+    expect(e.posledniAkce).toBe("ladeny");
+    // Podruhé už tlumič nemá: nic se nestane a historie nepřibude.
+    expect(e.maPridavek("ladeny")).toBe(false);
+    expect(e.odeberPridavek("ladeny")).toBe(false);
+    // Závaží a svar stejně, každé zvlášť.
+    expect(e.odeberPridavek("zavazi")).toBe(true);
+    expect(e.odeberPridavek("svar")).toBe(true);
+    expect(e.navrh.stycniky.find((st) => st.id === stred)).toEqual({ id: stred, x: 4, y: 0 });
+    expect(e.navrh.pruty).toEqual(pred.pruty);
+    // Každé odebrání je jeden krok Zpět.
+    e.zpet();
+    e.zpet();
+    e.zpet();
+    expect(e.navrh).toBe(pred);
+    expect(e.lzeZpet).toBe(false);
+    // Pro srovnání: smazání vybraného styčníku (nástroj Výběr) bere i jeho pruty, jako dřív.
+    e.vyberJenStycnik(stred);
+    expect(e.smazVybrane()).toBe(true);
+    expect(e.navrh.pruty).toHaveLength(1);
+  });
+
+  it("zámek zvedacího mostu se odebere stejně; viskózní tlumič a lano jsou pruty a mažou se samy, bez okolí", () => {
+    const zvedaci = nactiUroven(kanal);
+    const k = new Kreslic("7-01");
+    k.prut("mostovka-ocel", [0, 0], [6, 0]);
+    k.prut("mostovka-ocel", [6, 0], [12, 0]);
+    k.bod(6, 0, { zamek: true });
+    const e = new Editor(zvedaci, k.navrh());
+    e.vyberJenStycnik(e.navrh.stycniky.find((st) => st.x === 6)!.id);
+    expect(e.odeberPridavek("zamek")).toBe(true);
+    expect(e.navrh.stycniky.some((st) => st.zamek)).toBe(false);
+    expect(e.navrh.pruty).toHaveLength(2);
+    // Viskózní tlumič (prut „tlumic“) vybraný kliknutím: Delete smaže jen ten prut. Styčník na
+    // mostovce zůstane s mostovkou; konec, do kterého nic jiného nevede, zmizí s ním.
+    const s = new Kreslic("2-04");
+    s.prut("mostovka-drevo", [0, 0], [4, 0]);
+    s.prut("mostovka-drevo", [4, 0], [8, 0]);
+    s.prut("tlumic", [4, 0], [4, -3], { tlumeni: STUPNE_TLUMENI[2]! });
+    const t = new Editor(nactiUroven(JSON.parse(readFileSync(new URL("../urovne/2-04.json", import.meta.url), "utf8"))), s.navrh());
+    t.vyberJenPrut(2);
+    expect(t.smazVybrane()).toBe(true);
+    expect(t.navrh.pruty.map((p) => p.prvek)).toEqual(["mostovka-drevo", "mostovka-drevo"]);
+    expect(t.navrh.stycniky.map((st) => `${st.x};${st.y}`).sort()).toEqual(["0;0", "4;0", "8;0"]);
+    // Lano vybrané nástrojem Napínák (napínák je nastavení lana, ne přídavek styčníku): totéž.
+    const l = new Kreslic("4-03");
+    l.prut("mostovka-ocelobeton", [18, 0], [24, 0]);
+    l.prut("pilir", [24, -10], [24, 0]);
+    l.prut("pilir", [24, 0], [24, 12]);
+    l.prut("lano", [24, 12], [18, 0], { predpeti: 0.2 });
+    const n = new Editor(nactiUroven(naLanech), l.navrh());
+    n.vyberJenPrut(3);
+    expect(n.predpetiVyberu).not.toBeNull();
+    expect(n.smazVybrane()).toBe(true);
+    expect(n.navrh.pruty.map((p) => p.prvek)).toEqual(["mostovka-ocelobeton", "pilir", "pilir"]);
+    expect(n.navrh.stycniky).toHaveLength(4);
+  });
 });
 
 describe("pohyblivý most v editoru", () => {
@@ -752,5 +832,278 @@ describe("výměna mostovky mimo cestu (jeden krok, stejná pravidla jako jiné 
     expect(e.navrh.pruty.map((p) => p.prvek)).toEqual(["pilir", "mostovka-ocelobeton", "mostovka-ocelobeton", "mostovka-ocelobeton", "ocel-lehka"]);
     // Výsledný most jde postavit: výměna nepřidala žádný problém.
     expect(zkontrolujNavrh(e.navrh, u).filter((p) => p.druh !== "nad-rozpocet")).toEqual([]);
+  });
+});
+
+describe("napojení na pilíř a tah přes styčník (hlášení hráče z 4-03)", () => {
+  const u = nactiUroven(triPole);
+  /** Editor úrovně 4-01 s pilířem na základu (18, −12) vysokým po mostovku, z jednoho dílu. */
+  function sPilirem(uroven = u): { e: Editor; tah: (prvek: Parameters<Editor["zvolPrvek"]>[0], od: [number, number], k: [number, number]) => boolean } {
+    const e = new Editor(uroven, prazdnyNavrh(uroven.id));
+    const tah = (prvek: Parameters<Editor["zvolPrvek"]>[0], od: [number, number], k: [number, number]): boolean => {
+      e.zrusVyber();
+      e.zvolPrvek(prvek);
+      e.stiskni(B(od[0], od[1]));
+      e.tahni(B(k[0], k[1]));
+      return e.pust();
+    };
+    expect(tah("pilir", [18, -12], [18, 0])).toBe(true);
+    expect(e.navrh.pruty).toHaveLength(1);
+    return { e, tah };
+  }
+  const mista = (e: Editor): string[] => e.navrh.stycniky.map((st) => `${st.x};${st.y}`).sort();
+  const dily = (e: Editor, prvek: string): string[] => {
+    const st = new Map(e.navrh.stycniky.map((s) => [s.id, s]));
+    return e.navrh.pruty.filter((p) => p.prvek === prvek).map((p) => `${st.get(p.a)!.x};${st.get(p.a)!.y}→${st.get(p.b)!.x};${st.get(p.b)!.y}`);
+  };
+
+  it("tah z bodu uvnitř pilíře pilíř rozdělí a prut napojí; je to jeden krok Zpět", () => {
+    const { e } = sPilirem();
+    const pred = e.navrh;
+    // V půlce pilíře styčník není, a přesto se tam dá začít: výkres místo zvýrazní.
+    expect(lzeZacit(e.navrh, u, B(18, -6))).toBe(true);
+    expect(e.mistoZacatku(B(18.2, -6.1))).toEqual(B(18, -6));
+    expect(lzeZacit(e.navrh, u, B(17, -6))).toBe(false);
+    e.zvolPrvek("ocel-lehka");
+    e.stiskni(B(18.1, -5.9));
+    expect(e.tah).toMatchObject({ druh: "prut", od: { x: 18, y: -6 } });
+    e.tahni(B(13, -2));
+    // Při tažení je vidět, že se bod na pilíři chytil.
+    expect(e.tah).toMatchObject({ duvod: null, napojeni: [{ x: 18, y: -6 }] });
+    expect(e.pust()).toBe(true);
+    expect(dily(e, "pilir")).toEqual(["18;-12→18;-6", "18;-6→18;0"]);
+    expect(dily(e, "ocel-lehka")).toEqual(["18;-6→13;-2"]);
+    // Díly pilíře stojí v pořadí prutů za sebou a nový styčník je jen jeden.
+    expect(e.navrh.pruty.map((p) => p.prvek)).toEqual(["pilir", "pilir", "ocel-lehka"]);
+    expect(mista(e)).toEqual(["13;-2", "18;-12", "18;-6", "18;0"]);
+    expect(zkontrolujNavrh(e.navrh, u)).toEqual([]);
+    expect(cenaNavrhu({ ...e.navrh, pruty: e.navrh.pruty.filter((p) => p.prvek === "pilir") })).toBe(cenaNavrhu(pred));
+    expect(e.posledniPrut).toMatchObject({ prvek: "ocel-lehka", napojeno: 1 });
+    e.zpet();
+    expect(e.navrh).toBe(pred);
+    e.znovu();
+    expect(e.navrh.pruty).toHaveLength(3);
+  });
+
+  it("tah, který uvnitř pilíře končí, se napojí stejně; do styčníku pilíře se nic nedělí", () => {
+    const { e, tah } = sPilirem();
+    expect(tah("mostovka-ocelobeton", [0, 0], [18, 0])).toBe(true);
+    e.zvolPrvek("ocel-lehka");
+    e.stiskni(B(12, 0));
+    e.tahni(B(18, -4));
+    expect(e.tah).toMatchObject({ duvod: null, napojeni: [{ x: 18, y: -4 }] });
+    expect(e.pust()).toBe(true);
+    expect(dily(e, "pilir")).toEqual(["18;-12→18;-4", "18;-4→18;0"]);
+    // Další prut do téhož styčníku pilíř znovu nedělí.
+    e.stiskni(B(18, -4));
+    e.tahni(B(22, -2));
+    expect(e.tah).not.toHaveProperty("napojeni");
+    expect(e.pust()).toBe(true);
+    expect(dily(e, "pilir")).toHaveLength(2);
+    expect(zkontrolujNavrh(e.navrh, u).filter((p) => p.druh !== "nad-rozpocet")).toEqual([]);
+  });
+
+  it("tah, který pravidla nedovolí, se odmítne s důvodem a pilíř zůstane vcelku", () => {
+    const { e } = sPilirem();
+    const pred = e.navrh;
+    e.zvolPrvek("ocel-lehka");
+    // Delší prut, než lehký profil smí měřit.
+    e.stiskni(B(18, -6));
+    e.tahni(B(18 - KATALOG["ocel-lehka"].nejvetsiDelka - 1, -6));
+    expect(e.tah).toMatchObject({ duvod: "prut-dlouhy" });
+    expect(e.tah).not.toHaveProperty("napojeni");
+    expect(e.pust()).toBe(false);
+    expect(e.posledniDuvod).toBe("prut-dlouhy");
+    expect(e.navrh).toBe(pred);
+    // Pilíř zasypaný terénem: styčník by vznikl pod povrchem, a tam se staví jen v kotvách a na základech.
+    const zasypana = { ...u, teren: u.teren.map((b) => (b.y === -12 ? { ...b, y: -8 } : b)) };
+    const z = sPilirem(zasypana).e;
+    expect(duvodProtiTahu(z.navrh, zasypana, B(18, -10), B(22, -6), "ocel-lehka")).toBe("stycnik-v-terenu");
+    z.zvolPrvek("ocel-lehka");
+    z.stiskni(B(18, -10));
+    z.tahni(B(22, -6));
+    expect(z.tah).toMatchObject({ duvod: "stycnik-v-terenu" });
+    expect(z.pust()).toBe(false);
+    expect(z.posledniDuvod).toBe("stycnik-v-terenu");
+    expect(z.navrh.pruty).toHaveLength(1);
+  });
+
+  it("jen pilíř: uprostřed jiného prutu ani mostovky se začít nedá a editor ví proč", () => {
+    const { e, tah } = sPilirem();
+    expect(tah("mostovka-ocelobeton", [0, 0], [18, 0])).toBe(true);
+    const pred = e.navrh;
+    expect(lzeZacit(e.navrh, u, B(3, 0))).toBe(false);
+    e.zvolPrvek("ocel-lehka");
+    e.stiskni(B(3, 0));
+    e.tahni(B(3, -4));
+    expect(e.tah).toMatchObject({ druh: "obdelnik" });
+    expect(e.pust()).toBe(false);
+    expect(e.navrh).toBe(pred);
+    expect(e.posledniDuvod).toBeNull();
+    // Tah z těla prutu: uprostřed prutu styčník není. Tah z prázdna jen vybírá.
+    expect(e.posledniMimo).toBe("na-prutu");
+    e.stiskni(B(30, 5));
+    e.tahni(B(34, 8));
+    e.pust();
+    expect(e.posledniMimo).toBe("v-prazdnu");
+    // Kliknutí bez tahu a tah, který prut začal, nic nehlásí; nástroj Výběr a posun taky ne.
+    e.stiskni(B(30, 5));
+    e.pust();
+    expect(e.posledniMimo).toBeNull();
+    e.stiskni(B(3, 0), { bezKresleni: true, posouvat: true });
+    e.tahni(B(3, -4));
+    e.pust();
+    expect(e.posledniMimo).toBeNull();
+    e.stiskni(B(18, 0));
+    e.tahni(B(22, 0));
+    expect(e.pust()).toBe(true);
+    expect(e.posledniMimo).toBeNull();
+  });
+
+  it("pylon tažený jedním tahem přes hotovou mostovku se s ní spojí; mostovka tažená přes hotový pylon taky", () => {
+    const lana = nactiUroven(naLanech);
+    // Mostovka napřed: tah pylonu od základu do hlavy má ve styčníku mostovky povinný styčník.
+    const a = new Editor(lana, prazdnyNavrh("4-03"));
+    a.zvolPrvek("mostovka-ocelobeton");
+    a.stiskni(B(0, 0));
+    a.tahni(B(60, 0));
+    expect(a.pust()).toBe(true);
+    a.zvolPrvek("pilir");
+    a.stiskni(B(24, -10));
+    a.tahni(B(24, 13));
+    expect(a.tah).toMatchObject({ duvod: null, dilu: 3 });
+    expect(a.pust()).toBe(true);
+    expect(dily(a, "pilir")).toEqual(["24;-10→24;0", "24;0→24;7", "24;7→24;13"]);
+    expect(a.navrh.stycniky.filter((st) => st.x === 24 && st.y === 0)).toHaveLength(1);
+    // Pylon napřed (−10→2, 2→13): mostovka ho v 0 m kříží uvnitř dílu a díl se tam rozdělí.
+    const b = new Editor(lana, prazdnyNavrh("4-03"));
+    b.zvolPrvek("pilir");
+    b.stiskni(B(24, -10));
+    b.tahni(B(24, 13));
+    expect(b.pust()).toBe(true);
+    expect(dily(b, "pilir")).toEqual(["24;-10→24;2", "24;2→24;13"]);
+    const pred = b.navrh;
+    b.zvolPrvek("mostovka-ocelobeton");
+    b.stiskni(B(0, 0));
+    b.tahni(B(60, 0));
+    expect(b.tah).toMatchObject({ duvod: null, dilu: 10, napojeni: [{ x: 24, y: 0 }] });
+    expect(b.pust()).toBe(true);
+    expect(dily(b, "pilir")).toEqual(["24;-10→24;0", "24;0→24;2", "24;2→24;13"]);
+    expect(b.navrh.stycniky.filter((st) => st.x === 24 && st.y === 0)).toHaveLength(1);
+    expect(zkontrolujNavrh(b.navrh, lana).filter((p) => p.druh !== "nad-rozpocet")).toEqual([]);
+    b.zpet();
+    expect(b.navrh).toBe(pred);
+    // I krátký díl mostovky přes pylon (22→26 m) má v pylonu styčník.
+    b.stiskni(B(0, 0));
+    b.tahni(B(22, 0));
+    expect(b.pust()).toBe(true);
+    b.stiskni(B(22, 0));
+    b.tahni(B(26, 0));
+    expect(b.tah).toMatchObject({ duvod: null, dilu: 2, deleni: [0.5] });
+    expect(b.pust()).toBe(true);
+    expect(dily(b, "pilir")).toHaveLength(3);
+  });
+
+  it("tah pilíře po pilíři, který už stojí, díly nezdvojí: přidá jen to, co chybí", () => {
+    const lana = nactiUroven(naLanech);
+    const e = new Editor(lana, prazdnyNavrh("4-03"));
+    e.zvolPrvek("pilir");
+    e.stiskni(B(24, -10));
+    e.tahni(B(24, 0));
+    expect(e.pust()).toBe(true);
+    // Znovu od základu, tentokrát až do 13 m: spodní díl už stojí, přibude jen horní.
+    e.stiskni(B(24, -10));
+    e.tahni(B(24, 13));
+    expect(e.tah).toMatchObject({ duvod: null });
+    expect(e.pust()).toBe(true);
+    expect(dily(e, "pilir")).toEqual(["24;-10→24;0", "24;0→24;7", "24;7→24;13"]);
+    // Tah z dříku (5 m, uvnitř dílu) nahoru přes styčník v 7 m: díl se v 5 m rozdělí, nic se nezdvojí.
+    const pred = e.navrh.pruty.length;
+    e.stiskni(B(24, 5));
+    e.tahni(B(24, 13));
+    expect(e.pust()).toBe(true);
+    expect(e.navrh.pruty).toHaveLength(pred + 1);
+    expect(dily(e, "pilir")).toEqual(["24;-10→24;0", "24;0→24;5", "24;5→24;7", "24;7→24;13"]);
+    expect(zkontrolujNavrh(e.navrh, lana)).toEqual([]);
+  });
+
+  it("mostovka se dělí ve styčnících, přes které vede; patu pilíře na základu a kraj břehu to nemění", () => {
+    // 1-03 (16 m): vzpěry se sbíhají v 6 m. Mostovka od břehu k břehu se dřív rozdělila na
+    // 4 × 4 m a styčníku v 6 m se nedotkla; teď v něm má styčník a zbytek dělí co nejstejněji.
+    const e = new Editor(nactiUroven(auto), prazdnyNavrh("1-03"));
+    const tah = (prvek: Parameters<Editor["zvolPrvek"]>[0], od: [number, number], k: [number, number]): boolean => {
+      e.zrusVyber();
+      e.zvolPrvek(prvek);
+      e.stiskni(B(od[0], od[1]));
+      e.tahni(B(k[0], k[1]));
+      return e.pust();
+    };
+    expect(tah("drevo-lehke", [0, 0], [3, 2])).toBe(true);
+    expect(tah("drevo-lehke", [3, 2], [6, 0])).toBe(true);
+    expect(tah("mostovka-drevo", [0, 0], [16, 0])).toBe(true);
+    expect(e.navrh.stycniky.filter((st) => st.y === 0).map((st) => st.x).sort((p, q) => p - q)).toEqual([0, 3, 6, 10, 13, 16]);
+    // 1-02: tah za kraj břehu končí na kraji dál (zkrácení platí i se styčníky na cestě).
+    const lavka = nactiUroven(cyklostezka);
+    const l = new Editor(lavka, prazdnyNavrh("1-02"));
+    l.zvolPrvek("drevo-lehke");
+    l.stiskni(B(12, 0));
+    l.tahni(B(9, 2));
+    l.pust();
+    l.stiskni(B(9, 2));
+    l.tahni(B(6, 0));
+    l.pust();
+    l.zrusVyber();
+    l.zvolPrvek("mostovka-drevo");
+    l.stiskni(B(0, 0));
+    l.tahni(B(14, 0));
+    expect(l.tah).toMatchObject({ duvod: null, k: { x: 12, y: 0 }, zkraceno: true });
+    expect(l.pust()).toBe(true);
+    expect(l.navrh.stycniky.filter((st) => st.y === 0).map((st) => st.x).sort((p, q) => p - q)).toEqual([0, 3, 6, 9, 12]);
+    // 4-04: pylon stojí na základu (−4, 0) za opěrou. Mostovka tažená od opěry přes jeho patu se
+    // v ní nedělí (do základu smí jen pilíř; tah by pravidlo odmítlo) a vede dál vcelku jako dřív.
+    // (Údolí bez zakázaných zón, které dnes v 4-04 hlídají prostor nad roklí i za opěrami.)
+    const visuta = { ...nactiUroven(nakladStoleti), zakazaneZony: [] };
+    const v = new Editor(visuta, prazdnyNavrh("4-04"));
+    v.zvolPrvek("pilir");
+    v.stiskni(B(-4, 0));
+    v.tahni(B(-4, 9));
+    expect(v.pust()).toBe(true);
+    v.zvolPrvek("mostovka-ocelobeton");
+    v.stiskni(B(0, 0));
+    v.tahni(B(-6, 0));
+    expect(v.tah).toMatchObject({ duvod: null });
+    expect(v.tah).not.toHaveProperty("dilu");
+  });
+
+  it("zrcadlení pokládá obraz jako tah: prut, který končí uvnitř pilíře na druhé straně, se na něj napojí", () => {
+    // 4-01: vlevo pilíř rozdělený vzpěrou v −6 m, vpravo pilíř z jednoho dílu. Obraz vzpěry končí
+    // uvnitř pravého pilíře; ten se tam rozdělí a nic se nezdvojí.
+    const { e, tah } = sPilirem();
+    expect(tah("pilir", [36, -12], [36, 0])).toBe(true);
+    expect(tah("ocel-lehka", [18, -6], [14, -2])).toBe(true);
+    expect(e.navrh.pruty).toHaveLength(4);
+    e.zrusVyber();
+    expect(e.zrcadli()).toBe(true);
+    expect(dily(e, "pilir").sort()).toEqual(["18;-12→18;-6", "18;-6→18;0", "36;-12→36;-6", "36;-6→36;0"]);
+    expect(dily(e, "ocel-lehka").sort()).toEqual(["18;-6→14;-2", "36;-6→40;-2"]);
+    expect(zkontrolujNavrh(e.navrh, u)).toEqual([]);
+  });
+
+  it("napojNaPilir použije styčník, kterým díl pilíře jen procházel, a mimo pilíř nic nemění", () => {
+    // Most uložený před touhle opravou: pylon −10→2 m prochází styčníkem mostovky (24, 0) bez spojení.
+    const k = new Kreslic("4-03");
+    k.prut("mostovka-ocelobeton", [18, 0], [24, 0]);
+    k.prut("pilir", [24, -10], [24, 2]);
+    const stary = k.navrh();
+    const spojeny = napojNaPilir(stary, B(24, 0));
+    expect(spojeny.stycniky).toHaveLength(stary.stycniky.length);
+    expect(spojeny.pruty.map((p) => p.prvek)).toEqual(["mostovka-ocelobeton", "pilir", "pilir"]);
+    const stred = spojeny.stycniky.find((st) => st.x === 24 && st.y === 0)!;
+    expect(spojeny.pruty.filter((p) => p.a === stred.id || p.b === stred.id)).toHaveLength(3);
+    expect(new Set(spojeny.pruty.map((p) => p.id)).size).toBe(3);
+    // Bod mimo pilíř, bod v jeho konci a bod na mostovce návrh nemění (vrací tentýž objekt).
+    expect(napojNaPilir(stary, B(25, 0))).toBe(stary);
+    expect(napojNaPilir(stary, B(24, 2))).toBe(stary);
+    expect(napojNaPilir(stary, B(21, 0))).toBe(stary);
   });
 });

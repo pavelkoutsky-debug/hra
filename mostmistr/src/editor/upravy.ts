@@ -51,6 +51,65 @@ export function pridejPrut(navrh: NavrhMostu, a: Bod, b: Bod, prvek: IdPrvku): N
   return { ...navrh, stycniky, pruty: [...navrh.pruty, novyPrut(volneId(navrh.pruty), idA, idB, prvek)] };
 }
 
+/**
+ * Díl pilíře, uvnitř kterého bod rastru leží (na jeho ose, mimo oba konce) a se kterým tam
+ * není spojený: v bodě buď žádný styčník není, nebo tam je, ale díl jím jen prochází.
+ * `mimoSmer` vynechá díly rovnoběžné s daným směrem (tah vedený po pilíři ho nekříží).
+ */
+export function pilirV(navrh: NavrhMostu, bod: Bod, mimoSmer?: Bod): PrutNavrhu | undefined {
+  const podleId = new Map(navrh.stycniky.map((s) => [s.id, s]));
+  return navrh.pruty.find((p) => {
+    if (KATALOG[p.prvek].druh !== "pilir") return false;
+    const a = podleId.get(p.a);
+    const b = podleId.get(p.b);
+    if (!a || !b) return false;
+    const ux = b.x - a.x;
+    const uy = b.y - a.y;
+    if (mimoSmer && ux * mimoSmer.y - uy * mimoSmer.x === 0) return false;
+    const vx = bod.x - a.x;
+    const vy = bod.y - a.y;
+    // Na ose (nulový vektorový součin) a ostře mezi konci; souřadnice jsou celá čísla.
+    const podel = ux * vx + uy * vy;
+    return ux * vy - uy * vx === 0 && podel > 0 && podel < ux * ux + uy * uy;
+  });
+}
+
+/**
+ * Napojí bod rastru na pilíř, uvnitř jehož dílu leží: díl tam rozdělí na dva díly téhož prvku
+ * se styčníkem v tom bodě (když tam styčník už je a díl jím jen procházel, použije ho). Betonový
+ * pilíř je monolit, takže dva díly v přímce jsou pořád jeden sloup a most se chová stejně; u jiného
+ * prutu by vložený styčník byl nový kloub, proto jen pilíře. Bod mimo pilíře návrh nemění.
+ */
+export function napojNaPilir(navrh: NavrhMostu, bod: Bod): NavrhMostu {
+  let vysledek = navrh;
+  // Pojistka proti návrhu s díly přes sebe: každý díl se v bodě dělí nejvýš jednou.
+  for (let krok = 0; krok < navrh.pruty.length; krok++) {
+    const dil = pilirV(vysledek, bod);
+    if (!dil) break;
+    const stycniky = [...vysledek.stycniky];
+    let stred = stycniky.find((s) => s.x === bod.x && s.y === bod.y);
+    if (!stred) {
+      stred = { id: volneId(stycniky), x: bod.x, y: bod.y };
+      stycniky.push(stred);
+    }
+    // První půlka si nechá id, druhá dostane nové a v pořadí prutů stojí hned za ní. Půlka,
+    // která by ležela na prutu, který tam už je, se nepřidá (díly přes sebe z cizího zápisu).
+    const pulky: PrutNavrhu[] = [];
+    if (!prutMezi(vysledek, dil.a, stred.id)) pulky.push({ ...dil, b: stred.id });
+    if (!prutMezi(vysledek, stred.id, dil.b)) pulky.push({ ...dil, id: pulky.length === 0 ? dil.id : volneId(vysledek.pruty), a: stred.id });
+    vysledek = { ...vysledek, stycniky, pruty: vysledek.pruty.flatMap((p) => (p.id === dil.id ? pulky : [p])) };
+  }
+  return vysledek;
+}
+
+/**
+ * Přidá prut jako `pridejPrut` a jeho konce, které leží uvnitř dílu pilíře, na pilíř napojí
+ * (`napojNaPilir`). Tak editor pokládá tahy: prut nebo lano jde na pilíř napojit v libovolné výšce.
+ */
+export function pridejNapojenyPrut(navrh: NavrhMostu, a: Bod, b: Bod, prvek: IdPrvku): NavrhMostu {
+  return pridejPrut(napojNaPilir(napojNaPilir(navrh, a), b), a, b, prvek);
+}
+
 /** Odstraní styčníky, do kterých nevede žádný prut. */
 export function bezOsamelychStycniku(navrh: NavrhMostu): NavrhMostu {
   const pouzite = new Set<number>();

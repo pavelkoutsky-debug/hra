@@ -65,7 +65,11 @@ function prekryv(a: Bod, b: Bod, mezera: MezeraTrasy): number {
  */
 export function rozborMezery(navrh: NavrhMostu, uroven: Uroven): NalezMezery | null {
   const mezera = mezeryTras(navrh, uroven)[0];
-  if (!mezera) return null;
+  return mezera ? rozborJedneMezery(navrh, uroven, mezera) : null;
+}
+
+/** Rozbor jedné mezery z `mezeryTras`: proč tam mostovka nenese a kam dát značku. */
+function rozborJedneMezery(navrh: NavrhMostu, uroven: Uroven, mezera: MezeraTrasy): NalezMezery {
   const trasa = mezera.trasa;
   const podleId = new Map(navrh.stycniky.map((s) => [s.id, s]));
   const naJineTrase = (a: Bod, b: Bod): boolean => uroven.trasy.some((t) => t !== trasa && bodNaTrase(t, a) && bodNaTrase(t, b));
@@ -107,6 +111,60 @@ export function rozborMezery(navrh: NavrhMostu, uroven: Uroven): NalezMezery | n
     return { druh: "breh", mezera, misto: bodTrasy(trasa, x), prut: null };
   }
   return { druh: "uprostred", mezera, misto: bodTrasy(trasa, (mezera.od + mezera.do) / 2), prut: null };
+}
+
+/** Úsek, kterým jde mostovku dotáhnout k břehu: od jejího volného konce ke konci trasy. */
+export interface UsekDotazeni {
+  /** Volný konec mostovky (styčník návrhu na trase). */
+  od: Bod;
+  /** Konec trasy na kraji břehu. */
+  k: Bod;
+  /** Prvek sousedního dílu mostovky: stejným se dotahuje. */
+  prvek: IdPrvku;
+  /** Kolik metrů mostovky chybí. */
+  metru: number;
+}
+
+/**
+ * Kde jde mostovku dotáhnout k břehu jedním tlačítkem: mezery druhu `breh`, ke kterým z jedné
+ * strany doléhá mostovka na trase (její volný konec) a z druhé kraj břehu. Za týden skončilo
+ * 110 zkoušek tím, že mostovka nedosáhla na předmostí, ačkoli značka mezery svítila. Nenabízí
+ * se, kde na trase žádná mostovka není (není čím a odkud dotahovat), kde nad mezerou mostovka
+ * leží jinak (přesah, mimo trasu: tam chybí styčník nebo trasa, ne díl), kde konec trasy neleží
+ * na rastru a kde volný konec není s koncem trasy v přímce trasy. Jestli díly dovolí pravidla
+ * úrovně (zakázaná zóna, délka prvku), tady neřeší: to zkouší editor (`Editor.dotahniMostovku`).
+ */
+export function dotazeniKBrehu(navrh: NavrhMostu, uroven: Uroven): UsekDotazeni[] {
+  const podleId = new Map(navrh.stycniky.map((s) => [s.id, s]));
+  const useky: UsekDotazeni[] = [];
+  for (const mezera of mezeryTras(navrh, uroven)) {
+    const trasa = mezera.trasa;
+    const zacatek = Math.min(trasa.zacatek.x, trasa.konec.x);
+    const konec = Math.max(trasa.zacatek.x, trasa.konec.x);
+    const uZacatku = mezera.od <= zacatek + 1e-9;
+    const uKonce = mezera.do >= konec - 1e-9;
+    if (uZacatku === uKonce || rozborJedneMezery(navrh, uroven, mezera).druh !== "breh") continue;
+    const kraj = (trasa.zacatek.x <= trasa.konec.x) === uZacatku ? trasa.zacatek : trasa.konec;
+    if (!Number.isInteger(kraj.x) || !Number.isInteger(kraj.y)) continue;
+    // Sousední díl: mostovka téhle trasy s koncem na hraně mezery.
+    const hrana = uZacatku ? mezera.do : mezera.od;
+    for (const p of navrh.pruty) {
+      if (!mostovkaProTrasu(p, trasa)) continue;
+      const a = podleId.get(p.a);
+      const b = podleId.get(p.b);
+      if (!a || !b || !bodNaTrase(trasa, a) || !bodNaTrase(trasa, b)) continue;
+      const od = a.x === hrana ? a : b.x === hrana ? b : null;
+      if (!od) continue;
+      // V přímce trasy: úsek od volného konce ke kraji břehu má směr trasy (souřadnice jsou celé).
+      const napric = (kraj.x - od.x) * (trasa.konec.y - trasa.zacatek.y) - (kraj.y - od.y) * (trasa.konec.x - trasa.zacatek.x);
+      if (napric !== 0) continue;
+      const dx = kraj.x - od.x;
+      const dy = kraj.y - od.y;
+      useky.push({ od: { x: od.x, y: od.y }, k: { x: kraj.x, y: kraj.y }, prvek: p.prvek, metru: Math.sqrt(dx * dx + dy * dy) });
+      break;
+    }
+  }
+  return useky;
 }
 
 /**
