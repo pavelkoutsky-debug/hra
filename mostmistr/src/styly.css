@@ -1467,6 +1467,11 @@ body[data-analyza="otevrena"] .vykres__hlaseni {
   border-left-color: var(--neuspech);
 }
 
+/* Zkouška nanečisto, kterou most obstál: není to úspěch ani pád, jen varování (most je nad rozpočtem). */
+.vysledek[data-stav="nanecisto"] {
+  border-left-color: var(--varovani);
+}
+
 .vysledek__pruh {
   display: flex;
   flex-wrap: wrap;
@@ -1510,6 +1515,7 @@ body[data-analyza="otevrena"] .vykres__hlaseni {
 }
 
 .vysledek[data-stav="neobstal"] h2,
+.vysledek[data-stav="nanecisto"] h2,
 .vysledek[data-stav="rozpad"] h2 {
   color: var(--varovani);
 }

@@ -567,8 +567,8 @@ describe("stránka správce", () => {
   });
 });
 
-describe("zkouška, kterou hra nepustí", () => {
-  it("most dražší než rozpočet se nezkouší a deník si zapíše proč", async () => {
+describe("most dražší než rozpočet", () => {
+  it("do zlomu ho hra nepustí, běžnou zkoušku pustí nanečisto a deník zapíše obojí", async () => {
     const hrac = await prohlizec.newContext({ locale: "cs-CZ", viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
     const puvodni = stranka;
     stranka = await hrac.newPage();
@@ -584,17 +584,33 @@ describe("zkouška, kterou hra nepustí", () => {
         await tahni(od, k);
       }
       expect(await telo("pruty")).toBe("8");
+      // Zkouška do zlomu (klávesa D) se počítá do výzvy: most nad rozpočtem ji nedostane.
       await stranka.locator(PLATNO).focus();
-      await stranka.keyboard.press("Space");
+      await stranka.keyboard.press("d");
       expect(await telo("rezim")).toBe("stavba");
       expect(await stranka.locator(".vykres__hlaseni").innerText()).toContain("rozpoč");
+      // Běžná zkouška proběhne nanečisto.
+      await stranka.keyboard.press("Space");
+      expect(await telo("rezim")).toBe("zkouska");
+      await stranka.locator('body[data-zkouska="hotovo"], body[data-zkouska="chyba"]').waitFor({ timeout: 60_000 });
+      expect(await telo("zkouska")).toBe("hotovo");
+      const oKolik = Number(await telo("nanecisto"));
+      expect(oKolik).toBeGreaterThan(0);
+      const cislo = await stranka.evaluate(() => window.localStorage.getItem("mostmistr.hrac") ?? "");
       // Odchod z úrovně deník odešle.
       await stranka.goto(adresa);
       await stranka.locator(".karta").first().waitFor();
       const odmitnuta = await pockejNaUdalost("zkouska.odmitnuta");
-      expect(odmitnuta).toMatchObject({ uroven: "1-01", data: { duvod: "nad-rozpocet", pokus: null } });
-      expect(odmitnuta.data!.cena).toBeGreaterThan(45_000);
-      expect((await prijateUdalosti()).some((u) => u.druh === "zkouska.start")).toBe(false);
+      expect(odmitnuta).toMatchObject({ uroven: "1-01", data: { duvod: "nad-rozpocet", pokus: "zlom" } });
+      expect(odmitnuta.data!.cena).toBe(45_000 + oKolik);
+      // Jen události tohohle hráče (sklad drží i deník z předchozích testů).
+      const udalosti = (await prijateDavky()).filter((d) => d.hlavicka.hrac === cislo).flatMap((d) => d.udalosti);
+      expect(udalosti.filter((u) => u.druh === "zkouska.odmitnuta")).toHaveLength(1);
+      expect(udalosti.find((u) => u.druh === "zkouska.start")).toMatchObject({ uroven: "1-01", data: { pokus: null, cena: 45_000 + oKolik } });
+      const konec = udalosti.find((u) => u.druh === "zkouska.konec")!;
+      expect(konec).toMatchObject({ uroven: "1-01", data: { pruchod: false, nadRozpoctem: oKolik, pokus: null, medaile: { pruchod: false, rozpocet: false, mistrovska: false } } });
+      // Most nad rozpočtem se nezapočítal: karta první úrovně nemá žádnou medaili.
+      expect(await stranka.locator('[data-udaj="prehled-postup"]').getAttribute("data-projito")).toBe("0");
     } finally {
       stranka = puvodni;
       await hrac.close();

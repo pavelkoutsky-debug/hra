@@ -91,7 +91,9 @@ export interface SouhrnUrovne {
   vedlejsi: Record<string, number>;
   /**
    * Zkoušky, které hra nepustila (`zkouska.odmitnuta`; pokusy se nepočítají): kolik hráčů se to
-   * týkalo, kolikrát celkem a z toho proto, že byl most dražší než rozpočet.
+   * týkalo, kolikrát celkem a z toho proto, že byl most dražší než rozpočet. Od verze se
+   * zkouškou nanečisto hra most nad rozpočtem zkouší (`zkousekNanecisto`) a kvůli rozpočtu
+   * nepouští jen zkoušku do zlomu, která je pokus: `zkousekNadRozpocet` je od té verze nula.
    */
   hracuSOdmitnutim: number;
   zkousekOdmitnuto: number;
@@ -112,6 +114,22 @@ export interface SouhrnUrovne {
    */
   hracuSNabidkouDotazeni: number;
   hracuSDotazenim: number;
+  /**
+   * Zkoušky nanečisto (`zkouska.konec` s `nadRozpoctem`: most dražší než rozpočet úrovně se
+   * zkouší, ale nepočítá): kolik jich bylo, kolika hráčů se týkaly a kolik z těch hráčů potom
+   * zkouškou prošlo (tedy s mostem v rozpočtu). Jsou i mezi `zkousek`.
+   */
+  zkousekNanecisto: number;
+  hracuNanecisto: number;
+  hracuNanecistoPrusli: number;
+  /**
+   * Nabídka úspory jedním tlačítkem (`rozpocet.nabidka`): kolika hráčům hra ukázala výměnu
+   * mostovky mimo cestu a kolika zlevnění podle zkoušky nanečisto (pruty s rezervou za levnější
+   * prvek), a kolik hráčů zlevnění provedlo (`rozpocet.zlevneni`; výměny počítá `hracuSVymenou`).
+   */
+  hracuSNabidkouVymeny: number;
+  hracuSNabidkouZlevneni: number;
+  hracuSeZlevnenim: number;
   /**
    * Značky o mostovce mimo trasu, které hra při stavbě ukázala (`stavba.znacka`), a kolikrát:
    * mostovka přes kraj břehu bez styčníku, mimo trasu, mezera u břehu a uprostřed, mostovka za
@@ -262,6 +280,16 @@ export interface HracVUrovni {
   /** Kolikrát hra nabídla dotažení mostovky k břehu a kolikrát ho hráč použil. Starší výtahy je nemají. */
   nabidekDotazeni?: number;
   dotazeni?: number;
+  /**
+   * Zkoušky nanečisto (most dražší než rozpočet) a jestli hráč po některé z nich zkouškou
+   * prošel. Starší výtahy je nemají.
+   */
+  nanecisto?: number;
+  nanecistoPruchod?: boolean;
+  /** Kolikrát hra ukázala nabídku výměny mostovky a zlevnění a kolikrát hráč zlevnění provedl. Starší výtahy je nemají. */
+  nabidekVymeny?: number;
+  nabidekZlevneni?: number;
+  zlevneni?: number;
 }
 
 export interface HracVeVytahu {
@@ -306,7 +334,7 @@ const NEJVETSI_CENA = 1e10;
 const NEJVIC_DILU = 40;
 /** Víc styčníků, než má největší most, jeden posun nepohne. */
 const NEJVIC_POSUNUTYCH = 2000;
-/** Víc prutů jedna výměna mostovky nevymění. */
+/** Víc prutů jedna výměna mostovky ani jedno zlevnění nevymění. */
 const NEJVIC_VYMENENYCH = 2000;
 /** Místa, kde hra dotažení mostovky k břehu nabízí (`mezera.nabidka`, `mezera.dotazeni`). */
 const MISTA_DOTAZENI: ReadonlySet<string> = new Set(["stavba", "zkouska", "vysledek"]);
@@ -363,6 +391,7 @@ export const POPISY_PRICIN: Readonly<Record<KodPriciny, string>> = {
   neprejel: "někdo nepřejel",
   lod: "loď narazila",
   rozpad: "výpočet se rozpadl",
+  "nad-rozpoctem": "obstál, ale nad rozpočtem",
 };
 const ZNAME_PRICINY: ReadonlySet<string> = new Set<string>(KODY_PRICINY);
 
@@ -528,6 +557,11 @@ function novyHracVUrovni(): HracVUrovni {
     pokusGesto: 0,
     nabidekDotazeni: 0,
     dotazeni: 0,
+    nanecisto: 0,
+    nanecistoPruchod: false,
+    nabidekVymeny: 0,
+    nabidekZlevneni: 0,
+    zlevneni: 0,
   };
 }
 
@@ -693,6 +727,15 @@ export function vytahDeniku(davky: readonly (DavkaDeniku & { prijato?: string })
     } else if (u.druh === "mezera.dotazeni") {
       // Dotažení mostovky k břehu: počítá se jen to, které aspoň jeden díl přidalo.
       if (MISTA_DOTAZENI.has(textZ(data.kde) ?? "") && vMezich(data.dilu, NEJVIC_DOTAZENYCH) >= 1) zaznam.dotazeni = (zaznam.dotazeni ?? 0) + 1;
+    } else if (u.druh === "rozpocet.nabidka") {
+      // Hra ukázala tlačítko úspory: výměnu mostovky mimo cestu, nebo zlevnění po zkoušce nanečisto.
+      // Nabízí vždycky aspoň jeden prut; jiný druh nabídky hra neposílá.
+      if (!(vMezich(data.prutu, NEJVIC_VYMENENYCH) >= 1)) return;
+      if (data.druh === "mostovka") zaznam.nabidekVymeny = (zaznam.nabidekVymeny ?? 0) + 1;
+      else if (data.druh === "zlevneni") zaznam.nabidekZlevneni = (zaznam.nabidekZlevneni ?? 0) + 1;
+    } else if (u.druh === "rozpocet.zlevneni") {
+      // Zlevnění po zkoušce nanečisto: počítá se jen to, které aspoň jeden prut vyměnilo.
+      if (vMezich(data.prutu, NEJVIC_VYMENENYCH) >= 1) zaznam.zlevneni = (zaznam.zlevneni ?? 0) + 1;
     } else if (u.druh === "stavba.znacka") {
       const klic = data.co === "za-brehem" ? "za-brehem" : data.co === "mezera" ? textZ(data.druh) : null;
       const popis = klic === null || !Object.hasOwn(POPISY_ZNACEK, klic) ? null : POPISY_ZNACEK[klic]!;
@@ -706,8 +749,13 @@ export function vytahDeniku(davky: readonly (DavkaDeniku & { prijato?: string })
       zaznam.zlomu = (zaznam.zlomu ?? 0) + 1;
     } else if (u.druh === "zkouska.konec" && (data.pokus === null || data.pokus === undefined)) {
       zaznam.zkousek += 1;
-      if (anoZ(data.pruchod)) {
+      // Zkouška nanečisto: most byl o tolik korun dražší než rozpočet úrovně. Taková zkouška
+      // průchod být nemůže (hra ho tak neposílá; kdyby přišel, nevěří se mu) a medaile nedává.
+      const nanecisto = vMezich(data.nadRozpoctem, NEJVETSI_CENA) > 0;
+      if (nanecisto) zaznam.nanecisto = (zaznam.nanecisto ?? 0) + 1;
+      if (anoZ(data.pruchod) && !nanecisto) {
         zaznam.pruchodu += 1;
+        if ((zaznam.nanecisto ?? 0) > 0) zaznam.nanecistoPruchod = true;
         // První průchod po radě: i u hráče, který úroveň prošel už dřív a radu dostal při zlevňování.
         if ((zaznam.radaZkousek ?? null) !== null && (zaznam.radaPruchodPo ?? null) === null) zaznam.radaPruchodPo = zaznam.zkousek - zaznam.radaZkousek!;
         if ((zaznam.nahledZkousek ?? null) !== null && (zaznam.nahledPruchodPo ?? null) === null) zaznam.nahledPruchodPo = zaznam.zkousek - zaznam.nahledZkousek!;
@@ -742,7 +790,7 @@ export function vytahDeniku(davky: readonly (DavkaDeniku & { prijato?: string })
         pricti((v.selhani[u.uroven] ??= slovnik()), duvod, 1);
       }
       const medaile = data.medaile;
-      if (medaile !== null && typeof medaile === "object" && !Array.isArray(medaile)) {
+      if (!nanecisto && medaile !== null && typeof medaile === "object" && !Array.isArray(medaile)) {
         zaznam.medaile.pruchod ||= anoZ(medaile.pruchod);
         zaznam.medaile.rozpocet ||= anoZ(medaile.rozpocet);
         zaznam.medaile.mistrovska ||= anoZ(medaile.mistrovska);
@@ -847,6 +895,12 @@ export function slucVytahy(vytahy: readonly VytahDeniku[]): VytahDeniku {
         cil.pokusGesto = (cil.pokusGesto ?? 0) + (z.pokusGesto ?? 0);
         cil.nabidekDotazeni = (cil.nabidekDotazeni ?? 0) + (z.nabidekDotazeni ?? 0);
         cil.dotazeni = (cil.dotazeni ?? 0) + (z.dotazeni ?? 0);
+        // Průchod po zkoušce nanečisto: uvnitř části, nebo v pozdější části po zkoušce z dřívější.
+        cil.nanecistoPruchod = cil.nanecistoPruchod === true || z.nanecistoPruchod === true || ((cil.nanecisto ?? 0) > 0 && z.pruchodu > 0);
+        cil.nanecisto = (cil.nanecisto ?? 0) + (z.nanecisto ?? 0);
+        cil.nabidekVymeny = (cil.nabidekVymeny ?? 0) + (z.nabidekVymeny ?? 0);
+        cil.nabidekZlevneni = (cil.nabidekZlevneni ?? 0) + (z.nabidekZlevneni ?? 0);
+        cil.zlevneni = (cil.zlevneni ?? 0) + (z.zlevneni ?? 0);
       }
     }
     for (const [uroven, pocty] of Object.entries(v.selhani)) {
@@ -959,6 +1013,12 @@ export function souhrnZVytahu(v: VytahDeniku): SouhrnDeniku {
         hracuSVymenou: zaznamy.filter((z) => (z.vymen ?? 0) > 0).length,
         hracuSNabidkouDotazeni: zaznamy.filter((z) => (z.nabidekDotazeni ?? 0) > 0).length,
         hracuSDotazenim: zaznamy.filter((z) => (z.dotazeni ?? 0) > 0).length,
+        zkousekNanecisto: soucet((z) => z.nanecisto ?? 0),
+        hracuNanecisto: zaznamy.filter((z) => (z.nanecisto ?? 0) > 0).length,
+        hracuNanecistoPrusli: zaznamy.filter((z) => z.nanecistoPruchod === true).length,
+        hracuSNabidkouVymeny: zaznamy.filter((z) => (z.nabidekVymeny ?? 0) > 0).length,
+        hracuSNabidkouZlevneni: zaznamy.filter((z) => (z.nabidekZlevneni ?? 0) > 0).length,
+        hracuSeZlevnenim: zaznamy.filter((z) => (z.zlevneni ?? 0) > 0).length,
         znacky: odNejcastejsiho(v.znacky?.[uroven]),
         hracuSeZnackou: poHracich((z) => z.znacky),
         hracuBezPrutuNaDotyku: bezPrutu.filter((z) => z.dotyk === true).length,

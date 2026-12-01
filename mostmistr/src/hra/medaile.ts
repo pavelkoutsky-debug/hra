@@ -78,7 +78,12 @@ export interface ProcMedaile {
  * řádky výsledku: hráč nemusí čísla porovnávat sám.
  */
 export function procNeziskal(uroven: Uroven, v: VysledekZkousky): ProcMedaile {
-  const pruchod = v.medaile.pruchod ? null : t("medaile.proc.pruchod");
+  // Most, který nanečisto obstál, neprošel jen proto, že je dražší než rozpočet úrovně.
+  const pruchod = v.medaile.pruchod
+    ? null
+    : v.nadRozpoctem?.obstal
+      ? t("medaile.proc.nadRozpoctem", { castka: koruny(v.nadRozpoctem.oKolik) })
+      : t("medaile.proc.pruchod");
   let rozpocet: string | null = null;
   if (!v.medaile.rozpocet && uroven.inzenyrskyRozpocet !== null) {
     if (!v.medaile.pruchod) rozpocet = t("medaile.proc.nejdrivPruchod");

@@ -559,6 +559,12 @@ function vykresliSouhrn(odpoved: OdpovedSouhrnu): void {
         bunka(`${vypis(u.selhani)}${u.znacky && Object.keys(u.znacky).length > 0 ? ` · značky při stavbě: ${vypis(u.znacky)}` : ""}`),
         // Za posuny: kolik hráčů si v první kapitole rozbalilo „Více“ v paletě.
         bunka(`${u.hracuSPosunem ?? 0} / ${u.posunu ?? 0} (${u.posunuVic ?? 0} / ${u.posunuKlavesou ?? 0})${u.hracuSVice ? ` · Více ${u.hracuSVice}` : ""}${u.vedlejsi && Object.keys(u.vedlejsi).length > 0 ? ` (${vypis(u.vedlejsi)})` : ""}`, "cislo"),
+        // Zkoušky nanečisto (most nad rozpočtem) a nabídky úspory; starší souhrn je nemá.
+        bunka(
+          `${u.zkousekNanecisto ?? 0} / ${u.hracuNanecisto ?? 0} (${u.hracuNanecistoPrusli ?? 0})` +
+            ` · ${u.hracuSNabidkouVymeny ?? 0} → ${u.hracuSVymenou ?? 0} · ${u.hracuSNabidkouZlevneni ?? 0} → ${u.hracuSeZlevnenim ?? 0}`,
+          "cislo",
+        ),
       );
       return radek;
     }),

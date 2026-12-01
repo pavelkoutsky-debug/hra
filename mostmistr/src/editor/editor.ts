@@ -757,18 +757,44 @@ export class Editor {
    * kolik zůstalo a proč (první důvod).
    */
   vymenPrvek(pruty: Iterable<number>, prvek: IdPrvku): { vymeneno: number; zustalo: number; duvod: DruhProblemu | null } {
+    const menene = [...pruty];
+    return this.vymenPrvky(menene.map((prut) => ({ prut, prvek })), new Set(menene));
+  }
+
+  /**
+   * Totéž co `vymenPrvek`, jen každý prut na svůj prvek (zlevnění mostu nad rozpočtem: těžký
+   * trám za lehký, podpěra z mostovky za prut): jeden krok historie, každý prut projde stejnou
+   * kontrolou jako změna prvku výběru a ten, kterému by změna porušila pravidlo úrovně, zůstane.
+   * Díly v přímce se spojují jen mezi pruty ze `spojit` (mostovka mimo cestu, jejíž dlouhý tah
+   * editor dělil); obyčejné pruty zůstávají, jak je hráč nakreslil.
+   */
+  vymenPrvky(
+    zmeny: readonly { prut: number; prvek: IdPrvku }[],
+    spojit: ReadonlySet<number> = new Set(),
+  ): { vymeneno: number; zustalo: number; duvod: DruhProblemu | null } {
     this.tah = null;
-    const menene = new Set(pruty);
-    const zmena = zmenPrvekKdeSmi(this.#navrh, menene, prvek, (navrh, p, novy) => this.#duvodProtiZmene(navrh, p, novy));
-    if (zmena.zmeneno > 0) {
-      const vymenene = new Set(zmena.navrh.pruty.filter((p) => menene.has(p.id) && p.prvek === prvek).map((p) => p.id));
-      const pevny = (s: Bod): boolean => [...this.uroven.kotvy, ...this.uroven.zaklady].some((k) => k.x === s.x && k.y === s.y);
-      const spojeny = slucPrimeDily(zmena.navrh, vymenene, (s, delka) => delka <= KATALOG[prvek].nejvetsiDelka && !pevny(s));
-      // Spojený prut vede stejnou úsečkou jako jeho díly; kdyby přesto přibyl problém, zůstanou díly.
-      const pribyl = zkontrolujNavrh(spojeny, this.uroven).length > zkontrolujNavrh(zmena.navrh, this.uroven).length;
-      this.#zmen(pribyl ? zmena.navrh : spojeny, "vymena");
+    let navrh = this.#navrh;
+    const odmitnuto: DruhProblemu[] = [];
+    /** Pruty, které se opravdu změnily, a na co. */
+    const vymenene = new Map<number, IdPrvku>();
+    for (const { prut, prvek } of zmeny) {
+      const zmena = zmenPrvekKdeSmi(navrh, [prut], prvek, (n, p, novy) => this.#duvodProtiZmene(n, p, novy));
+      navrh = zmena.navrh;
+      odmitnuto.push(...zmena.odmitnuto);
+      if (zmena.zmeneno > 0) vymenene.set(prut, prvek);
     }
-    return { vymeneno: zmena.zmeneno, zustalo: zmena.odmitnuto.length, duvod: zmena.odmitnuto[0] ?? null };
+    if (vymenene.size > 0) {
+      const pevny = (s: Bod): boolean => [...this.uroven.kotvy, ...this.uroven.zaklady].some((k) => k.x === s.x && k.y === s.y);
+      let spojeny = navrh;
+      for (const prvek of new Set(vymenene.values())) {
+        const kandidati = new Set([...vymenene].filter(([id, novy]) => novy === prvek && spojit.has(id)).map(([id]) => id));
+        if (kandidati.size > 1) spojeny = slucPrimeDily(spojeny, kandidati, (s, delka) => delka <= KATALOG[prvek].nejvetsiDelka && !pevny(s));
+      }
+      // Spojený prut vede stejnou úsečkou jako jeho díly; kdyby přesto přibyl problém, zůstanou díly.
+      const pribyl = zkontrolujNavrh(spojeny, this.uroven).length > zkontrolujNavrh(navrh, this.uroven).length;
+      this.#zmen(pribyl ? navrh : spojeny, "vymena");
+    }
+    return { vymeneno: vymenene.size, zustalo: odmitnuto.length, duvod: odmitnuto[0] ?? null };
   }
 
   /**

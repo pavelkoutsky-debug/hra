@@ -1,6 +1,6 @@
 // Pravidla kreslení: co editor hráči dovolí nakreslit. Opírají se o tutéž kontrolu návrhu,
 // kterou před zkouškou dělá simulace, takže editor nikdy nenabídne most, který by zkouška odmítla
-// (kromě překročeného rozpočtu, na který jen upozorňuje).
+// (překročený rozpočet odmítá jen zkouška do zlomu; editor na něj jen upozorňuje).
 
 import type { Bod } from "../data/geometrie";
 import type { IdPrvku } from "../data/katalog";
@@ -80,7 +80,11 @@ export function jeVPodpore(uroven: Uroven, bod: Bod): boolean {
   return uroven.kotvy.some(stejny) || uroven.zaklady.some(stejny);
 }
 
-/** Problémy, kvůli kterým zkoušku nelze spustit. */
-export function prekazkyZkousky(navrh: NavrhMostu, uroven: Uroven): ProblemNavrhu[] {
-  return zkontrolujNavrh(navrh, uroven);
+/**
+ * Problémy, kvůli kterým zkoušku nelze spustit. Most dražší než rozpočet se zkoušet smí (běžná
+ * zkouška je pak nanečisto a pokus nic nehodnotí); rozpočet zavírá jen zkoušku do zlomu
+ * (`sRozpoctem`), která se počítá do výzvy o únosnost na korunu.
+ */
+export function prekazkyZkousky(navrh: NavrhMostu, uroven: Uroven, sRozpoctem = false): ProblemNavrhu[] {
+  return zkontrolujNavrh(navrh, uroven).filter((p) => sRozpoctem || !NEBLOKUJE.has(p.druh));
 }

@@ -36,6 +36,12 @@ v paletě, části okna zadání, „Celá kampaň“ v přehledu), že při sta
 výměnu mostovky, a že mu hra ukázala náhled nápovědy; text `soukromi.denik` to jmenuje
 („které úrovně, obrazovky a nabídky otevřeš… které rady a nápovědy ti hra ukázala“).
 
+**M20 (prosinec 2026): zkouška nanečisto, záznam nese tři údaje navíc.** Most dražší než rozpočet
+úrovně jde zkoušet nanečisto; záznam u výsledku zkoušky nese, o kolik korun byl dražší, a nově
+i to, že hra hráči nabídla úsporu jedním tlačítkem (výměnu mostovky mimo cestu nebo zlevnění po
+zkoušce) a že ji provedl. Pořád čísla a krátké kódy; text `soukromi.denik` to jmenuje („které
+rady, nápovědy a nabídky zlevnění mostu ti hra ukázala“).
+
 ## Před zveřejněním (Netlify)
 
 1. **Hesla** (Project configuration → Environment variables, rozsah Functions):

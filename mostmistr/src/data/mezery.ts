@@ -256,6 +256,22 @@ export function levnejsiPrut(uroven: Uroven, nez: IdPrvku): IdPrvku | null {
   return pruty.length === 0 ? null : pruty.reduce((a, b) => (cenaZaMetr(b) < cenaZaMetr(a) ? b : a));
 }
 
+/**
+ * Pruty z mostovky (id), které neleží na žádné cestě úrovně: podpěry, vzpěry a trojúhelníky
+ * postavené z mostovky. Jen ty jde vyměnit za obyčejný prut; mostovka položená na cestu jiného
+ * druhu (silniční na koleji) sem nepatří, tam má být mostovka té cesty.
+ */
+export function mostovkaMimoCestu(navrh: NavrhMostu, uroven: Uroven): Set<number> {
+  const podleId = new Map(navrh.stycniky.map((s) => [s.id, s]));
+  const naCeste = (p: PrutNavrhu): boolean => {
+    const a = podleId.get(p.a);
+    const b = podleId.get(p.b);
+    return a !== undefined && b !== undefined && uroven.trasy.some((t) => bodNaTrase(t, a) && bodNaTrase(t, b));
+  };
+  const mimoTrasy = new Set(prutyMostovkyMimoTrasy(navrh, uroven));
+  return new Set(navrh.pruty.filter((p) => mimoTrasy.has(p.id) && !naCeste(p)).map((p) => p.id));
+}
+
 /** Co výměna mostovky mimo cestu udělá: které pruty, za jaký prvek a kolik korun ušetří. */
 export interface VymenaMostovky {
   /** Id prutů z mostovky mimo trasy, které jsou dražší než `prvek`. */
@@ -275,14 +291,7 @@ export interface VymenaMostovky {
  */
 export function vymenaMostovky(navrh: NavrhMostu, uroven: Uroven): VymenaMostovky | null {
   if (uroven.pohyb) return null;
-  const podleId = new Map(navrh.stycniky.map((s) => [s.id, s]));
-  const naCeste = (p: PrutNavrhu): boolean => {
-    const a = podleId.get(p.a);
-    const b = podleId.get(p.b);
-    return a !== undefined && b !== undefined && uroven.trasy.some((t) => bodNaTrase(t, a) && bodNaTrase(t, b));
-  };
-  const mimoTrasy = new Set(prutyMostovkyMimoTrasy(navrh, uroven));
-  const mimo = new Set(navrh.pruty.filter((p) => mimoTrasy.has(p.id) && !naCeste(p)).map((p) => p.id));
+  const mimo = mostovkaMimoCestu(navrh, uroven);
   if (mimo.size === 0) return null;
   // Nejlevnější prut úrovně; vymění se jen mostovka, která je dražší.
   const prvek = uroven.povolenePrvky
